@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Chess, type Square } from 'chess.js'
 import { Board } from './Board.tsx'
+import { ArrowUpDown, ChevronRight, Lightbulb } from 'lucide-react'
 import { ControlButton } from './GameControls.tsx'
 import { PuzzleFilters } from './PuzzleFilters.tsx'
 import { savePuzzleAttempt, type PuzzleAttempt } from '../services/history.ts'
@@ -231,7 +232,7 @@ function PuzzleTrainer({ puzzles, flipped, onFlip, initialPuzzleId }: PuzzleTabP
   ].filter(Boolean).join(' · ')
 
   return (
-    <div className="flex flex-col gap-1 landscape:flex-row landscape:gap-3 lg:flex-row lg:gap-6 h-full overflow-hidden">
+    <div className="flex flex-col gap-1.5 landscape:flex-row landscape:gap-3 lg:flex-row lg:gap-6 h-full overflow-hidden px-1.5 pt-1 lg:px-4 lg:pt-2 [--around-board:10rem] landscape:[--around-board:4.5rem] lg:[--around-board:5.5rem]">
       <div className="flex flex-col gap-1 lg:gap-2 landscape:w-[min(55%,560px)] lg:w-[min(60%,560px)] min-h-0 shrink-0">
         <div className="flex items-center gap-2 px-1">
           <span className="text-xs font-semibold text-[var(--ink)] lg:text-sm">
@@ -274,13 +275,15 @@ function PuzzleTrainer({ puzzles, flipped, onFlip, initialPuzzleId }: PuzzleTabP
         <span className="sr-only" data-fen={fen} />
       </div>
 
-      <div className="flex flex-col gap-1.5 lg:gap-3 flex-1 lg:min-w-[240px] min-h-0 min-w-0 overflow-y-auto">
+      <div className="flex flex-col gap-1.5 lg:gap-3 flex-1 lg:min-w-[240px] min-h-0 min-w-0 overflow-y-auto pb-2">
         <PuzzleFilters filter={filter} themes={themes} onChange={changeFilter} />
 
-        <div className="flex gap-1.5 overflow-x-auto shrink-0">
-          <ControlButton onClick={() => startRound(matching)} disabled={matching.length === 0}>Next Puzzle</ControlButton>
-          <ControlButton onClick={showHint} disabled={!canMove}>Hint</ControlButton>
-          <ControlButton onClick={onFlip}>Flip</ControlButton>
+        <div className="grid grid-cols-3 gap-1.5 shrink-0">
+          <ControlButton icon={Lightbulb} onClick={showHint} disabled={!canMove}>Hint</ControlButton>
+          <ControlButton icon={ArrowUpDown} onClick={onFlip}>Flip</ControlButton>
+          <ControlButton icon={ChevronRight} onClick={() => startRound(matching)} disabled={matching.length === 0} highlighted={status === 'solved'}>
+            Next Puzzle
+          </ControlButton>
         </div>
 
         {round && feedback && (
@@ -293,7 +296,8 @@ function PuzzleTrainer({ puzzles, flipped, onFlip, initialPuzzleId }: PuzzleTabP
           </div>
         )}
 
-        {currentPuzzle && <div className="rounded-[1rem] border border-[var(--line)] bg-[var(--glass-soft)] p-3 text-xs text-[var(--muted)]">
+        {/* Naming the theme would give the answer away */}
+        {currentPuzzle && status === 'solved' && <div className="rounded-[1rem] border border-[var(--line)] bg-[var(--glass-soft)] p-3 text-xs text-[var(--muted)]">
           <div className="mb-1 font-bold uppercase tracking-[0.15em] text-[var(--muted)]">Themes</div>
           <div className="flex flex-wrap gap-1.5">
             {currentPuzzle.themes.map(t => (

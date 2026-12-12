@@ -139,9 +139,9 @@ export function Board({ chess, flipped, playerColor, onMove, lastMove, selectedS
 
   return (
     // The board is limited by width, not height, so it stays square on short screens (a
-    // letterboxed svg would also throw off the drag coordinates). Only the rows around it
-    // scale with the text size, so the rest is in px.
-    <div className="chess-board-wrap relative mx-auto aspect-square select-none w-full max-w-[calc(100svh-11rem)] landscape:max-w-[calc(100svh-5rem-56px)] lg:max-w-none">
+    // letterboxed svg would also throw off the drag coordinates). Each screen sets
+    // --around-board to the height it needs for everything above and below the board.
+    <div className="chess-board-wrap relative mx-auto aspect-square select-none w-full max-w-[calc(100cqh-var(--around-board))]">
       <svg
         className="chess-board w-full h-full rounded-[0.5rem] shadow-[var(--shadow-soft)] overflow-hidden"
         viewBox="0 0 800 800"

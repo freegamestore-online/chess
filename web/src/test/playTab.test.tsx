@@ -87,12 +87,26 @@ describe('undo', () => {
   })
 })
 
+describe('ending a game', () => {
+  it.each(['New Game', 'Resign', 'Black'])('asks before %s ends a game in progress', name => {
+    open(['e4', 'e5'])
+    click(name)
+    click('Keep playing')
+    expect(saved()).toEqual(['e4', 'e5'])
+    expect(screen.getByRole('button', { name: 'Resign' })).toBeEnabled()
+    click(name)
+    click('End game')
+    expect(screen.getByRole('button', { name: 'Resign' })).toBeDisabled()
+  })
+})
+
 describe('reviewing a past move', () => {
   it('ends when a new game starts', () => {
     open(['e4', 'e5', 'Nf3', 'Nc6'])
     click('e5')
     expect(screen.getByText(/Reviewing move/)).toBeInTheDocument()
     click('New Game')
+    click('End game')
     expect(screen.queryByText(/Reviewing move/)).toBeNull()
   })
 
@@ -157,7 +171,7 @@ describe('voice', () => {
   it('turns the microphone off and says why when it cannot be used', async () => {
     open(['e4', 'e5'], { microphone: true })
     await act(async () => (voice.handlers as VoiceHandlers).onError('not-allowed'))
-    expect(screen.getByRole('button', { name: 'Mic Off' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Voice', pressed: false })).toBeInTheDocument()
     expect(screen.getByText(/microphone/i)).toBeInTheDocument()
   })
 })

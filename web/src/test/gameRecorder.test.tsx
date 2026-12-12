@@ -64,6 +64,7 @@ describe('game recording', () => {
     click('Undo')
     await movesOnBoard(2)
     click('Resign')
+    click('End game')
     await waitFor(async () => expect((await listGames())[0].endedAt).not.toBeNull())
 
     let games = await listGames()
@@ -87,6 +88,7 @@ describe('game recording', () => {
     click('d4')
     await movesOnBoard(4)
     click('Resign')
+    click('End game')
     await waitFor(async () => expect((await listGames())[0].result).toBe('loss'))
     click('Undo')
     await movesOnBoard(2)
@@ -98,6 +100,7 @@ describe('game recording', () => {
     click('e4')
     await movesOnBoard(2)
     click('Black')
+    click('End game')
     // The engine opens. Until the player answers there is nothing to record.
     await waitFor(() => expect(JSON.parse(localStorage.getItem(SAVE_KEY)!).playerColor).toBe('b'), { timeout: 3000 })
     expect(await listGames()).toHaveLength(1)
@@ -118,9 +121,11 @@ describe('game recording', () => {
     await waitFor(async () => expect((await listGames())[0].analyses[0]).toEqual(analysis))
 
     click('New Game')
+    click('End game')
     click('e4')
     await waitFor(async () => expect(await listGames()).toHaveLength(2))
     click('New Game')
+    click('End game')
     click('e4')
     await waitFor(async () => expect(await listGames()).toHaveLength(3))
     await act(async () => pending[1](analysis))

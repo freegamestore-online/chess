@@ -32,7 +32,7 @@ export function HistoryGame({ game, onBack, onDelete }: { game: GameRecord; onBa
   const note = game.analyses[index]
 
   return (
-    <div className="flex h-full flex-col gap-2 overflow-hidden p-2 landscape:flex-row landscape:gap-3 landscape:py-1">
+    <div className="flex h-full flex-col gap-2 overflow-hidden p-2 [--around-board:13rem] landscape:flex-row landscape:gap-3 landscape:py-1 landscape:[--around-board:6.5rem]">
       <div className="flex shrink-0 flex-col gap-1 landscape:gap-0.5 landscape:w-[min(55%,560px)] landscape:overflow-y-auto">
         <button
           type="button"

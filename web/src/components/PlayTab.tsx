@@ -20,7 +20,7 @@ import { computeInitialPlayState, newGame } from '../services/playPersistence.ts
 import { gameResult, useGameRecorder } from '../services/gameRecorder.ts'
 import { playSoundForMove } from '../services/sounds.ts'
 import { speech } from '../services/speech.ts'
-import { useSound } from '@freegamestore/games'
+import { GameConfirm, useSound } from '@freegamestore/games'
 import { useVoiceInput } from '../hooks.ts'
 import type { Settings } from '../services/settings.ts'
 import { DIFFICULTY_LABELS, type MoveAnalysis, type GameStatus } from '../types.ts'
@@ -52,6 +52,7 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
   const [game, setGame] = useState(initial.game)
   const [thinking, setThinking] = useState(false)
   const [evaluation, setEvaluation] = useState(0)
+  const [pendingEnd, setPendingEnd] = useState<{ title: string; action: () => void } | null>(null)
   const [heardText, setHeardText] = useState('')
   const [sfReady, setSfReady] = useState(stockfish.ready)
   // Bumped whenever the position is changed outside normal play (new game, undo, resign)
@@ -224,7 +225,12 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
     setGameStatus('resigned')
     say('You resigned.')
   }
-  const canResign = gameStatus === 'playing' && history.length > 0
+  const inProgress = gameStatus === 'playing' && history.length > 0
+  // A game the player has moved in is easily ended by a stray tap, so ask first.
+  const confirmEnd = (title: string, action: () => void) => {
+    if (inProgress && history.length >= (playerColor === 'w' ? 1 : 2)) setPendingEnd({ title, action })
+    else action()
+  }
 
   const handleVoice = (text: string) => {
     setHeardText(text)
@@ -235,7 +241,7 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
       setCoaching('Took back the last move.')
       say('Move taken back.')
     } else if (command === '__resign__') {
-      if (canResign) resign()
+      if (inProgress) resign()
     } else if (command === '__new_game__') {
       resetGame()
     } else if (!command) {
@@ -331,7 +337,7 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
   )
 
   return (
-    <div className="flex flex-col gap-1 landscape:flex-row landscape:gap-3 lg:flex-row lg:gap-6 h-full overflow-hidden">
+    <div className="flex flex-col gap-1.5 landscape:flex-row landscape:gap-3 lg:flex-row lg:gap-6 h-full overflow-hidden px-1.5 pt-1 lg:px-4 lg:pt-2 [--around-board:10rem] landscape:[--around-board:4.5rem] lg:[--around-board:5.5rem]">
       {/* Board area */}
       <div className="flex flex-col gap-1 lg:gap-2 landscape:w-[min(55%,560px)] lg:w-[min(60%,560px)] min-h-0 shrink-0">
         <PlayerRow
@@ -341,9 +347,9 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
           right={opponentBadge}
         />
 
-        <div className="flex gap-1.5">
+        <div className="flex justify-center gap-1.5">
           {settings.showEvalBar && <EvalBar evaluation={evaluation} flipped={boardFlipped} />}
-          <div className="flex-1 min-w-0">
+          <div className="flex-1 min-w-0 max-w-[calc(100cqh-var(--around-board))]">
             <Board
               chess={chess}
               flipped={boardFlipped}
@@ -375,14 +381,14 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
       </div>
 
       {/* Sidebar: moves, coaching, controls */}
-      <div className="flex flex-col gap-1.5 lg:gap-3 flex-1 lg:min-w-[240px] min-h-0 min-w-0 overflow-y-auto">
+      <div className="flex flex-col gap-1.5 lg:gap-3 flex-1 lg:min-w-[240px] min-h-0 min-w-0 overflow-y-auto pb-2">
         <GameControls
-          onNewGame={resetGame}
+          onNewGame={() => confirmEnd('Start a new game?', resetGame)}
           onUndo={undo}
           canUndo={canUndo}
           onFlip={() => updateSettings({ boardFlipped: !settings.boardFlipped })}
-          onResign={resign}
-          canResign={canResign}
+          onResign={() => confirmEnd('Resign this game?', resign)}
+          canResign={inProgress}
           onHint={requestHint}
           canHint={isPlayerTurn}
           hintLoading={hintLoading}
@@ -394,7 +400,13 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
           difficulty={settings.difficulty}
           onDifficultyChange={(d) => updateSettings({ difficulty: d })}
           playerColor={playerColor}
-          onColorChange={(c) => { updateSettings({ playerColor: c, boardFlipped: false }); resetGame() }}
+          onColorChange={(c) => {
+            if (c === playerColor) return
+            confirmEnd(`Start a new game as ${c === 'w' ? 'White' : 'Black'}?`, () => {
+              updateSettings({ playerColor: c, boardFlipped: false })
+              resetGame()
+            })
+          }}
         />
 
         {coaching && gameStatus === 'playing' && (
@@ -481,6 +493,17 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
 
         {settings.microphone && <VoiceInstructions />}
       </div>
+
+      <GameConfirm
+        open={pendingEnd !== null}
+        title={pendingEnd?.title ?? ''}
+        message="The game you are playing will end. You can look back at it in History."
+        confirmLabel="End game"
+        cancelLabel="Keep playing"
+        variant="danger"
+        onConfirm={() => { pendingEnd?.action(); setPendingEnd(null) }}
+        onCancel={() => setPendingEnd(null)}
+      />
     </div>
   )
 }

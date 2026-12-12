@@ -1,3 +1,5 @@
+import { ArrowUpDown, Flag, Lightbulb, Mic, Plus, Undo2, type LucideIcon } from 'lucide-react'
+
 interface GameControlsProps {
   onNewGame: () => void
   onUndo: () => void
@@ -14,41 +16,47 @@ interface GameControlsProps {
 
 export function GameControls({ onNewGame, onUndo, canUndo, onFlip, onResign, canResign, onHint, canHint, hintLoading, microphoneOn, onToggleMic }: GameControlsProps) {
   return (
-    <div className="flex gap-1.5 landscape:gap-1 overflow-x-auto shrink-0">
-      <ControlButton onClick={onNewGame}>New Game</ControlButton>
-      <ControlButton onClick={onUndo} disabled={!canUndo}>Undo</ControlButton>
-      <ControlButton onClick={onHint} disabled={!canHint || hintLoading}>
+    <div className="grid grid-cols-6 gap-1.5 shrink-0">
+      <ControlButton icon={Plus} onClick={onNewGame} label="New Game">New</ControlButton>
+      <ControlButton icon={Undo2} onClick={onUndo} disabled={!canUndo}>Undo</ControlButton>
+      <ControlButton icon={Lightbulb} onClick={onHint} disabled={!canHint || hintLoading}>
         {hintLoading ? 'Hint…' : 'Hint'}
       </ControlButton>
-      <ControlButton onClick={onFlip}>Flip</ControlButton>
-      <button
-        className="shrink-0 rounded-[0.75rem] border border-[var(--line)] bg-[var(--glass)] px-3 min-h-[2.75rem] min-w-[2.75rem] text-xs font-semibold text-[var(--danger,#e85c5c)] hover:bg-[var(--glass-hover)] disabled:opacity-30"
-        onClick={onResign}
-        disabled={!canResign}
-      >
-        Resign
-      </button>
-      <button
-        className={`shrink-0 rounded-[0.75rem] border px-3 min-h-[2.75rem] min-w-[2.75rem] text-xs font-semibold ${
-          microphoneOn
-            ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]'
-            : 'border-[var(--line)] bg-[var(--glass)] text-[var(--muted)] hover:bg-[var(--glass-hover)] hover:text-[var(--ink)]'
-        }`}
-        onClick={onToggleMic}
-      >
-        {microphoneOn ? 'Mic On' : 'Mic Off'}
-      </button>
+      <ControlButton icon={ArrowUpDown} onClick={onFlip}>Flip</ControlButton>
+      <ControlButton icon={Mic} onClick={onToggleMic} pressed={microphoneOn}>Voice</ControlButton>
+      <ControlButton icon={Flag} onClick={onResign} disabled={!canResign} className="text-[var(--error)]">Resign</ControlButton>
     </div>
   )
 }
 
-export function ControlButton({ children, onClick, disabled }: { children: React.ReactNode; onClick: () => void; disabled?: boolean }) {
+interface ControlButtonProps {
+  icon: LucideIcon
+  children: React.ReactNode
+  onClick: () => void
+  disabled?: boolean
+  // For a button that switches something on and off
+  pressed?: boolean
+  // The obvious next step
+  highlighted?: boolean
+  // Full name, when the visible text is shortened
+  label?: string
+  className?: string
+}
+
+export function ControlButton({ icon: Icon, children, onClick, disabled, pressed, highlighted = pressed, label, className = 'text-[var(--ink)]' }: ControlButtonProps) {
   return (
     <button
-      className="shrink-0 rounded-[0.75rem] border border-[var(--line)] bg-[var(--glass)] px-3 min-h-[2.75rem] min-w-[2.75rem] text-xs font-semibold text-[var(--muted)] hover:bg-[var(--glass-hover)] hover:text-[var(--ink)] disabled:opacity-50"
+      className={`flex min-h-[3.25rem] min-w-0 flex-col items-center justify-center gap-1 rounded-[0.75rem] border text-[0.7rem] leading-none font-semibold disabled:opacity-35 ${
+        highlighted
+          ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]'
+          : `border-[var(--line)] bg-[var(--glass)] hover:bg-[var(--glass-hover)] ${className}`
+      }`}
       onClick={onClick}
       disabled={disabled}
+      aria-pressed={pressed}
+      aria-label={label}
     >
+      <Icon className="h-[1.1rem] w-[1.1rem]" strokeWidth={1.8} />
       {children}
     </button>
   )

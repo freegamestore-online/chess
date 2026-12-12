@@ -59,9 +59,9 @@ export function HistoryTab({ onRetryPuzzle }: { onRetryPuzzle: (puzzleId: string
                 type="button"
                 aria-pressed={view === v}
                 onClick={() => setView(v)}
-                className={`min-h-[2.75rem] flex-1 rounded-[0.75rem] px-2 text-sm font-semibold ${
+                className={`min-h-[2.75rem] min-w-0 flex-1 rounded-[0.75rem] px-1 text-sm font-semibold ${
                   view === v
-                    ? 'bg-[var(--accent)] text-white'
+                    ? 'bg-[var(--accent)] text-[var(--paper)]'
                     : 'bg-[var(--glass)] text-[var(--muted)] hover:bg-[var(--glass-hover)] hover:text-[var(--ink)]'
                 }`}
               >

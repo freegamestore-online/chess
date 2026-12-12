@@ -17,7 +17,7 @@ export function GameOverBanner({ status, playerLost, onPlayAgain }: GameOverBann
         {status === 'resigned' && 'You Resigned'}
       </div>
       <button
-        className="mt-2 rounded-full bg-[var(--accent)] px-6 min-h-[2.75rem] text-sm font-semibold text-white"
+        className="mt-2 rounded-full bg-[var(--accent)] px-6 min-h-[2.75rem] text-sm font-semibold text-[var(--paper)]"
         onClick={onPlayAgain}
       >
         Play Again
