@@ -47,9 +47,8 @@ function RulesPanel() {
 
       <h4 style={section}>Puzzles</h4>
       <ul style={list}>
-        <li>1000 curated puzzles from Lichess, sorted by rating</li>
+        <li>10,000 puzzles from Lichess; choose a difficulty and a theme</li>
         <li>Solve the position with the strongest move; wrong moves revert</li>
-        <li>"Today's Puzzle" pulls Lichess's daily puzzle live</li>
         <li>Hint highlights the correct piece</li>
         <li>Progress saved locally on this device</li>
       </ul>
