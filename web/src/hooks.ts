@@ -1,13 +1,40 @@
-import { useState, useLayoutEffect, useSyncExternalStore, useCallback } from 'react'
-import { speech, type SpeechState } from './services/speech.ts'
+import { useState, useEffect, useEffectEvent, useLayoutEffect, useSyncExternalStore, useCallback } from 'react'
+import { flushSync } from 'react-dom'
+import { speech } from './services/speech.ts'
 import { boardColors, boardVars, pieceColors, pieceVars, resolveTheme } from './services/appearance.ts'
 import { loadSettings, saveSettings, type Settings } from './services/settings.ts'
 
-export function useSpeech(): SpeechState {
-  return useSyncExternalStore(
-    (cb) => speech.subscribe(cb),
-    () => speech.state,
-  )
+interface VoiceHandlers {
+  onResult: (text: string) => void
+  onInterim: (text: string) => void
+  onError: (error: string) => void
+}
+
+// Listens for as long as `active`, always calling the latest handlers. Returns whether the
+// microphone is actually open.
+export function useVoiceInput(active: boolean, handlers: VoiceHandlers): boolean {
+  const onResult = useEffectEvent(handlers.onResult)
+  const onInterim = useEffectEvent(handlers.onInterim)
+  const onError = useEffectEvent(handlers.onError)
+
+  useEffect(() => {
+    if (!active) return
+    let restart: ReturnType<typeof setTimeout> | undefined
+    const listen = () => speech.startListening({
+      // Rendered at once: two phrases can arrive together, and the second must see the first's move.
+      onResult: text => flushSync(() => onResult(text)),
+      onInterim: text => onInterim(text),
+      onError: error => onError(error),
+      onEnd: () => { restart = setTimeout(listen, 200) },
+    })
+    listen()
+    return () => {
+      clearTimeout(restart)
+      speech.stopListening()
+    }
+  }, [active])
+
+  return useSyncExternalStore(cb => speech.subscribe(cb), () => speech.isListening)
 }
 
 export function useSettings() {

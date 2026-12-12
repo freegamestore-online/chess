@@ -1,171 +1,103 @@
-type PendingCommand = {
-  resolve: (lines: string[]) => void
+// A batch of UCI commands whose output ends with a "bestmove" line
+interface Search {
+  commands: string[]
   lines: string[]
-  readyToken: string
+  resolve: (lines: string[]) => void
 }
 
-type QueueEntry = {
-  commands: string[]  // UCI commands to send
-  readyToken: string  // token to look for in output
-  resolve: (lines: string[]) => void
-}
+export const MATE = 99999
 
 const MAX_SKILL = 20
+const LOAD_TIMEOUT_MS = 10_000
 
 class StockfishService {
   private worker: Worker | null = null
-  private pending: PendingCommand | null = null
-  private queue: QueueEntry[] = []
-  private _ready = false
-  private _loading = false
-  private _failed = false
+  private loading: Promise<boolean> | null = null
+  private running: Search | null = null
+  private queue: Search[] = []
 
-  get ready() { return this._ready }
-  get failed() { return this._failed }
+  get ready() { return this.worker !== null }
 
-  async init(): Promise<boolean> {
-    if (this._ready) return true
-    if (this._failed) return false
-    if (this._loading) {
-      return new Promise((resolve) => {
-        const check = setInterval(() => {
-          if (this._ready || this._failed) {
-            clearInterval(check)
-            resolve(this._ready)
-          }
-        }, 100)
-      })
-    }
-
-    this._loading = true
-
-    return new Promise((resolve) => {
+  // Loads the engine on the first call. Resolves to whether it can be used.
+  init(): Promise<boolean> {
+    this.loading ??= new Promise((resolve) => {
+      let worker: Worker
       try {
-        this.worker = new Worker('/stockfish/stockfish.js')
-
-        const timeout = setTimeout(() => {
-          this._failed = true
-          this._loading = false
-          this.worker?.terminate()
-          this.worker = null
-          resolve(false)
-        }, 10000)
-
-        this.worker.onmessage = (e) => {
-          const line = e.data as string
-
-          if (!this._ready && line.includes('uciok')) {
-            clearTimeout(timeout)
-            this._ready = true
-            this._loading = false
-            this.send('isready')
-            resolve(true)
-            return
-          }
-
-          if (this.pending) {
-            this.pending.lines.push(line)
-            if (line.includes(this.pending.readyToken)) {
-              const p = this.pending
-              this.pending = null
-              p.resolve(p.lines)
-              this.processQueue()
-            }
-          }
-        }
-
-        this.worker.onerror = () => {
-          clearTimeout(timeout)
-          this._failed = true
-          this._loading = false
-          this.worker = null
-          resolve(false)
-        }
-
-        this.worker.postMessage('uci')
+        worker = new Worker('/stockfish/stockfish.js')
       } catch {
-        this._failed = true
-        this._loading = false
+        resolve(false)
+        return
+      }
+
+      // Also covers a crash after loading: searches end without a move, so nobody waits forever.
+      const fail = () => {
+        clearTimeout(timeout)
+        worker.terminate()
+        this.worker = null
+        this.loading = Promise.resolve(false)
+        for (const search of [this.running, ...this.queue]) search?.resolve([])
+        this.running = null
+        this.queue = []
         resolve(false)
       }
+      const timeout = setTimeout(fail, LOAD_TIMEOUT_MS)
+
+      worker.onerror = fail
+      worker.onmessage = ({ data: line }: MessageEvent<string>) => {
+        if (!this.worker && line.includes('uciok')) {
+          clearTimeout(timeout)
+          this.worker = worker
+          resolve(true)
+        } else if (this.running) {
+          this.running.lines.push(line)
+          if (line.startsWith('bestmove')) {
+            this.running.resolve(this.running.lines)
+            this.running = null
+            this.runNext()
+          }
+        }
+      }
+      worker.postMessage('uci')
     })
+    return this.loading
   }
 
-  private send(cmd: string) {
-    this.worker?.postMessage(cmd)
-  }
-
-  private processQueue() {
-    if (this.pending || this.queue.length === 0) return
-    const entry = this.queue.shift()!
-    this.pending = { resolve: entry.resolve, lines: [], readyToken: entry.readyToken }
-    for (const cmd of entry.commands) {
-      this.send(cmd)
-    }
-  }
-
-  // Queue a batch of UCI commands and wait for a response containing readyToken
-  private enqueue(commands: string[], readyToken: string): Promise<string[]> {
-    return new Promise((resolve) => {
-      this.queue.push({ commands, readyToken, resolve })
-      this.processQueue()
-    })
+  private runNext() {
+    if (this.running) return
+    this.running = this.queue.shift() ?? null
+    this.running?.commands.forEach(cmd => this.worker!.postMessage(cmd))
   }
 
   // Skill level is global engine state, so every search sets its own: the opponent
   // plays at the chosen level while coaching and hints always use full strength.
+  private search(fen: string, depth: number, skill: number, setup: string[] = []): Promise<string[]> {
+    if (!this.worker) return Promise.resolve([])
+    return new Promise((resolve) => {
+      this.queue.push({
+        commands: [`setoption name Skill Level value ${skill}`, ...setup, `position fen ${fen}`, `go depth ${depth}`],
+        lines: [],
+        resolve,
+      })
+      this.runNext()
+    })
+  }
+
   async findBestMove(fen: string, depth: number, skill: number): Promise<string | null> {
-    if (!this.worker || !this._ready) return null
-
-    const lines = await this.enqueue(
-      [`setoption name Skill Level value ${skill}`, 'ucinewgame', `position fen ${fen}`, `go depth ${depth}`],
-      'bestmove'
-    )
-    const bestLine = lines.find(l => l.startsWith('bestmove'))
-    if (!bestLine) return null
-
-    const match = bestLine.match(/bestmove\s+(\S+)/)
-    return match ? match[1] : null
+    return bestMove(await this.search(fen, depth, skill, ['ucinewgame']))
   }
 
-  async evaluate(fen: string, depth: number): Promise<{ score: number; bestMove: string | null; pv: string }> {
-    if (!this.worker || !this._ready) return { score: 0, bestMove: null, pv: '' }
-
-    const lines = await this.enqueue(
-      [`setoption name Skill Level value ${MAX_SKILL}`, `position fen ${fen}`, `go depth ${depth}`],
-      'bestmove'
-    )
-
-    let score = 0
-    let pv = ''
-    for (const line of lines) {
-      if (line.startsWith('info') && line.includes(' score ')) {
-        const mateMatch = line.match(/score mate (-?\d+)/)
-        if (mateMatch) {
-          const mateIn = parseInt(mateMatch[1])
-          score = mateIn > 0 ? 99999 - mateIn : -99999 + Math.abs(mateIn)
-        } else {
-          const cpMatch = line.match(/score cp (-?\d+)/)
-          if (cpMatch) score = parseInt(cpMatch[1])
-        }
-        const pvMatch = line.match(/ pv (.+)/)
-        if (pvMatch) pv = pvMatch[1]
-      }
-    }
-
-    const bestLine = lines.find(l => l.startsWith('bestmove'))
-    const bestMatch = bestLine?.match(/bestmove\s+(\S+)/)
-    const bestMove = bestMatch ? bestMatch[1] : null
-
-    return { score, bestMove, pv }
+  // Score in centipawns from the side to move; a forced mate is close to ±99999.
+  async evaluate(fen: string, depth: number): Promise<{ score: number; bestMove: string | null }> {
+    const lines = await this.search(fen, depth, MAX_SKILL)
+    const [, unit, value] = lines.findLast(l => / score (cp|mate) /.test(l))?.match(/ score (cp|mate) (-?\d+)/) ?? []
+    let score = Number(value ?? 0)
+    if (unit === 'mate') score = score > 0 ? MATE - score : -MATE - score
+    return { score, bestMove: bestMove(lines) }
   }
+}
 
-  destroy() {
-    this.worker?.terminate()
-    this.worker = null
-    this._ready = false
-    this._loading = false
-  }
+function bestMove(lines: string[]): string | null {
+  return lines.at(-1)?.match(/^bestmove\s+(\S+)/)?.[1] ?? null
 }
 
 export const stockfish = new StockfishService()

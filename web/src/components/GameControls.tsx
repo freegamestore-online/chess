@@ -3,11 +3,11 @@ interface GameControlsProps {
   onUndo: () => void
   canUndo: boolean
   onFlip: () => void
-  onResign?: () => void
-  canResign?: boolean
-  onHint?: () => void
-  canHint?: boolean
-  hintLoading?: boolean
+  onResign: () => void
+  canResign: boolean
+  onHint: () => void
+  canHint: boolean
+  hintLoading: boolean
   microphoneOn: boolean
   onToggleMic: () => void
 }
@@ -17,21 +17,17 @@ export function GameControls({ onNewGame, onUndo, canUndo, onFlip, onResign, can
     <div className="flex gap-1.5 landscape:gap-1 overflow-x-auto shrink-0">
       <ControlButton onClick={onNewGame}>New Game</ControlButton>
       <ControlButton onClick={onUndo} disabled={!canUndo}>Undo</ControlButton>
-      {onHint && (
-        <ControlButton onClick={onHint} disabled={!canHint || hintLoading}>
-          {hintLoading ? 'Hint…' : 'Hint'}
-        </ControlButton>
-      )}
+      <ControlButton onClick={onHint} disabled={!canHint || hintLoading}>
+        {hintLoading ? 'Hint…' : 'Hint'}
+      </ControlButton>
       <ControlButton onClick={onFlip}>Flip</ControlButton>
-      {onResign && (
-        <button
-          className="shrink-0 rounded-[0.75rem] border border-[var(--line)] bg-[var(--glass)] px-3 min-h-[2.75rem] min-w-[2.75rem] text-xs font-semibold text-[var(--danger,#e85c5c)] hover:bg-[var(--glass-hover)] disabled:opacity-30"
-          onClick={onResign}
-          disabled={!canResign}
-        >
-          Resign
-        </button>
-      )}
+      <button
+        className="shrink-0 rounded-[0.75rem] border border-[var(--line)] bg-[var(--glass)] px-3 min-h-[2.75rem] min-w-[2.75rem] text-xs font-semibold text-[var(--danger,#e85c5c)] hover:bg-[var(--glass-hover)] disabled:opacity-30"
+        onClick={onResign}
+        disabled={!canResign}
+      >
+        Resign
+      </button>
       <button
         className={`shrink-0 rounded-[0.75rem] border px-3 min-h-[2.75rem] min-w-[2.75rem] text-xs font-semibold ${
           microphoneOn
@@ -46,7 +42,7 @@ export function GameControls({ onNewGame, onUndo, canUndo, onFlip, onResign, can
   )
 }
 
-function ControlButton({ children, onClick, disabled }: { children: React.ReactNode; onClick: () => void; disabled?: boolean }) {
+export function ControlButton({ children, onClick, disabled }: { children: React.ReactNode; onClick: () => void; disabled?: boolean }) {
   return (
     <button
       className="shrink-0 rounded-[0.75rem] border border-[var(--line)] bg-[var(--glass)] px-3 min-h-[2.75rem] min-w-[2.75rem] text-xs font-semibold text-[var(--muted)] hover:bg-[var(--glass-hover)] hover:text-[var(--ink)] disabled:opacity-50"

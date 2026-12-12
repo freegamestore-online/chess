@@ -1,6 +1,6 @@
 import { Chess, type Move } from 'chess.js'
 import type { Difficulty } from '../types.ts'
-import { stockfish } from './stockfish.ts'
+import { MATE, stockfish } from './stockfish.ts'
 
 // Stockfish skill/depth per difficulty. Levels 1-2 use minimax instead.
 const SF_CONFIG: Record<Exclude<Difficulty, 1 | 2>, { skill: number; depth: number }> = {
@@ -14,9 +14,11 @@ const SF_CONFIG: Record<Exclude<Difficulty, 1 | 2>, { skill: number; depth: numb
   10: { skill: 20, depth: 16 },
 }
 
-// Use Stockfish for difficulty 3+ (async), minimax for 1-2 (sync)
-export function shouldUseStockfish(difficulty: Difficulty): difficulty is keyof typeof SF_CONFIG {
-  return difficulty >= 3 && stockfish.ready
+type StockfishLevel = keyof typeof SF_CONFIG
+
+// Level 3+ plays with Stockfish, if `await stockfish.init()` says it is available.
+export function isStockfishLevel(difficulty: Difficulty): difficulty is StockfishLevel {
+  return difficulty >= 3
 }
 
 // Piece values in centipawns
@@ -114,11 +116,15 @@ function isEndgame(chess: Chess): boolean {
   return queens === 0 || (queens <= 2 && minors <= 2)
 }
 
-function evaluate(chess: Chess): number {
+// Whether an evaluation stands for a forced mate, by either engine.
+export const isMateScore = (score: number) => Math.abs(score) > MATE - 1000
+
+// Static evaluation in centipawns, from white's perspective.
+export function evaluatePosition(chess: Chess): number {
   if (chess.isCheckmate()) {
-    return chess.turn() === 'w' ? -99999 : 99999
+    return chess.turn() === 'w' ? -MATE : MATE
   }
-  if (chess.isDraw() || chess.isStalemate()) return 0
+  if (chess.isDraw()) return 0
 
   let score = 0
   const endgame = isEndgame(chess)
@@ -129,19 +135,10 @@ function evaluate(chess: Chess): number {
       const piece = board[row][col]
       if (!piece) continue
 
-      const idx = row * 8 + col
-      const mirrorIdx = (7 - row) * 8 + col
-      const materialValue = PIECE_VALUE[piece.type]
-
-      let pstValue: number
-      if (piece.type === 'k' && endgame) {
-        pstValue = piece.color === 'w' ? PST_KING_ENDGAME[mirrorIdx] : PST_KING_ENDGAME[idx]
-      } else {
-        const table = PST[piece.type]
-        pstValue = piece.color === 'w' ? table[mirrorIdx] : table[idx]
-      }
-
-      const pieceScore = materialValue + pstValue
+      // Both the board and the tables start at a8; black reads the tables upside down.
+      const idx = (piece.color === 'w' ? row : 7 - row) * 8 + col
+      const table = piece.type === 'k' && endgame ? PST_KING_ENDGAME : PST[piece.type]
+      const pieceScore = PIECE_VALUE[piece.type] + table[idx]
       score += piece.color === 'w' ? pieceScore : -pieceScore
     }
   }
@@ -172,7 +169,9 @@ function orderMoves(moves: Move[]): Move[] {
 
 function alphaBeta(chess: Chess, depth: number, alpha: number, beta: number, maximizing: boolean): number {
   if (depth === 0 || chess.isGameOver()) {
-    return evaluate(chess)
+    const score = evaluatePosition(chess)
+    // The more depth is left, the sooner the mate: prefer it.
+    return isMateScore(score) ? score + Math.sign(score) * depth : score
   }
 
   const moves = orderMoves(chess.moves({ verbose: true }))
@@ -202,154 +201,95 @@ function alphaBeta(chess: Chess, depth: number, alpha: number, beta: number, max
   }
 }
 
+// The best move and its score after searching `depth` plies.
+function searchBest(chess: Chess, depth: number): { move: Move; score: number } | null {
+  const maximizing = chess.turn() === 'w'
+  let alpha = -Infinity
+  let beta = Infinity
+  let best: { move: Move; score: number } | null = null
+
+  for (const move of orderMoves(chess.moves({ verbose: true }))) {
+    chess.move(move)
+    const score = alphaBeta(chess, depth - 1, alpha, beta, !maximizing)
+    chess.undo()
+    if (!best || (maximizing ? score > best.score : score < best.score)) best = { move, score }
+    if (maximizing) alpha = Math.max(alpha, score)
+    else beta = Math.min(beta, score)
+  }
+  return best
+}
+
 // Minimax runs on the main thread, so the fallback for the Stockfish levels stops at depth 4.
 const MAX_MINIMAX_DEPTH = 4
 
 export function findBestMove(chess: Chess, difficulty: Difficulty): Move | null {
-  const moves = chess.moves({ verbose: true })
-  if (moves.length === 0) return null
+  if (difficulty > 2) return searchBest(chess, Math.min(difficulty, MAX_MINIMAX_DEPTH))?.move ?? null
 
-  const depth = Math.min(difficulty, MAX_MINIMAX_DEPTH)
-  const maximizing = chess.turn() === 'w'
-
-  let bestMove = moves[0]
-  let bestEval = maximizing ? -Infinity : Infinity
-
-  const scored: { move: Move; eval: number }[] = []
-
-  for (const move of orderMoves(moves)) {
+  // The two easiest levels misjudge each move by a random amount.
+  const noise = difficulty === 1 ? 200 : 80
+  const sign = chess.turn() === 'w' ? 1 : -1
+  let best: { move: Move; score: number } | null = null
+  for (const move of chess.moves({ verbose: true })) {
     chess.move(move)
-    const ev = alphaBeta(chess, depth - 1, -Infinity, Infinity, !maximizing)
+    const score = sign * alphaBeta(chess, difficulty - 1, -Infinity, Infinity, sign === -1) + (Math.random() - 0.5) * noise
     chess.undo()
-
-    scored.push({ move, eval: ev })
-
-    if (maximizing) {
-      if (ev > bestEval) { bestEval = ev; bestMove = move }
-    } else {
-      if (ev < bestEval) { bestEval = ev; bestMove = move }
-    }
+    if (!best || score > best.score) best = { move, score }
   }
-
-  // Add randomness for lower difficulties
-  if (difficulty <= 2) {
-    const noise = difficulty === 1 ? 200 : 80
-    const withNoise = scored.map(s => ({
-      ...s,
-      eval: s.eval + (Math.random() - 0.5) * noise,
-    }))
-    withNoise.sort((a, b) => maximizing ? b.eval - a.eval : a.eval - b.eval)
-    bestMove = withNoise[0].move
-  }
-
-  return bestMove
+  return best?.move ?? null
 }
 
-export function evaluatePosition(chess: Chess): number {
-  return evaluate(chess)
+// How a move compares with the best one. Evaluations are from white's perspective.
+export interface MoveComparison {
+  evalAfter: number
+  bestMove: string | null
+  bestEval: number
+  punishment: string | null  // the opponent's best reply, if known
 }
 
-// --- Stockfish-powered functions (async) ---
+export function compareMove(chess: Chess, moveSan: string): MoveComparison {
+  // Both searched equally deep, or the comparison would miss what the move allows.
+  const best = searchBest(chess, 3)!
+  chess.move(moveSan)
+  const evalAfter = alphaBeta(chess, 2, -Infinity, Infinity, chess.turn() === 'w')
+  chess.undo()
+  return { evalAfter, bestMove: best.move.san, bestEval: best.score, punishment: null }
+}
 
-export async function findBestMoveSF(chess: Chess, difficulty: keyof typeof SF_CONFIG): Promise<Move | null> {
+// --- Stockfish ---
+
+// Depth for evaluating positions and moves; the opponent's depth depends on the level.
+const ANALYSIS_DEPTH = 10
+
+// The legal move for Stockfish's UCI notation, e.g. "e2e4" or "e7e8q".
+function uciMove(chess: Chess, uci: string | null): Move | null {
+  return chess.moves({ verbose: true }).find(m => m.lan === uci) ?? null
+}
+
+export async function findBestMoveSF(chess: Chess, difficulty: StockfishLevel): Promise<Move | null> {
   const { skill, depth } = SF_CONFIG[difficulty]
-  const uciMove = await stockfish.findBestMove(chess.fen(), depth, skill)
-  if (!uciMove) return null
+  return uciMove(chess, await stockfish.findBestMove(chess.fen(), depth, skill))
+}
 
-  // Convert UCI move (e.g. "e2e4") to chess.js Move
-  const from = uciMove.slice(0, 2)
-  const to = uciMove.slice(2, 4)
-  const promotion = uciMove.length > 4 ? uciMove[4] : undefined
-
-  const moves = chess.moves({ verbose: true })
-  return moves.find(m => m.from === from && m.to === to && (!promotion || m.promotion === promotion)) ?? null
+async function analyzeSF(chess: Chess): Promise<{ score: number; bestMove: string | null }> {
+  // Stockfish scores from the side to move. Read it now: the board may change during the search.
+  const sign = chess.turn() === 'w' ? 1 : -1
+  const { score, bestMove } = await stockfish.evaluate(chess.fen(), ANALYSIS_DEPTH)
+  return { score: sign * score, bestMove }
 }
 
 export async function evaluatePositionSF(chess: Chess): Promise<number> {
-  const evalResult = await stockfish.evaluate(chess.fen(), 10)
-  // Stockfish reports score from the side-to-move's perspective; normalize to white.
-  return chess.turn() === 'w' ? evalResult.score : -evalResult.score
+  return (await analyzeSF(chess)).score
 }
 
-export async function evaluateMoveSF(
-  chessBefore: Chess,
-  moveSan: string
-): Promise<{ evalBefore: number; evalAfter: number; bestMove: string | null; bestEval: number; punishment: string | null }> {
-  // Evaluate position before the move to get best move + eval
-  const beforeResult = await stockfish.evaluate(chessBefore.fen(), 10)
-  const evalBefore = chessBefore.turn() === 'w' ? beforeResult.score : -beforeResult.score
+export async function compareMoveSF(chess: Chess, moveSan: string): Promise<MoveComparison> {
+  const best = uciMove(chess, (await analyzeSF(chess)).bestMove)
 
-  // Convert Stockfish's best move from UCI to SAN
-  const sfBestUci = beforeResult.bestMove
-  let bestMoveSan: string | null = null
-  if (sfBestUci) {
-    const from = sfBestUci.slice(0, 2)
-    const to = sfBestUci.slice(2, 4)
-    const promo = sfBestUci.length > 4 ? sfBestUci[4] : undefined
-    const legal = chessBefore.moves({ verbose: true })
-    const match = legal.find(m => m.from === from && m.to === to && (!promo || m.promotion === promo))
-    if (match) bestMoveSan = match.san
-  }
+  const after = new Chess(chess.fen())
+  after.move(moveSan)
+  const { score: evalAfter, bestMove: reply } = await analyzeSF(after)
 
-  // Evaluate after the player's actual move. afterResult.bestMove is the opponent's
-  // best reply — the "punishment" if the player just blundered.
-  const cloneActual = new Chess(chessBefore.fen())
-  cloneActual.move(moveSan)
-  const afterResult = await stockfish.evaluate(cloneActual.fen(), 10)
-  const evalAfter = cloneActual.turn() === 'w' ? afterResult.score : -afterResult.score
+  // Evaluated after the move too, so that both scores come from the same depth.
+  const bestEval = best && best.san !== moveSan ? (await analyzeSF(new Chess(best.after))).score : evalAfter
 
-  let punishment: string | null = null
-  if (afterResult.bestMove) {
-    const from = afterResult.bestMove.slice(0, 2)
-    const to = afterResult.bestMove.slice(2, 4)
-    const promo = afterResult.bestMove.length > 4 ? afterResult.bestMove[4] : undefined
-    const legal = cloneActual.moves({ verbose: true })
-    const match = legal.find(m => m.from === from && m.to === to && (!promo || m.promotion === promo))
-    if (match) punishment = match.san
-  }
-
-  // Evaluate after the best move (for accurate diff)
-  if (bestMoveSan && bestMoveSan !== moveSan) {
-    const cloneBest = new Chess(chessBefore.fen())
-    cloneBest.move(bestMoveSan)
-    const bestResult = await stockfish.evaluate(cloneBest.fen(), 10)
-    return {
-      evalBefore,
-      evalAfter,
-      bestMove: bestMoveSan,
-      bestEval: cloneBest.turn() === 'w' ? bestResult.score : -bestResult.score,
-      punishment,
-    }
-  }
-
-  return { evalBefore, evalAfter, bestMove: bestMoveSan, bestEval: evalAfter, punishment }
-}
-
-// --- Minimax-only functions (sync, for difficulty 1-2) ---
-
-export function evaluateMove(chess: Chess, moveSan: string): { evalBefore: number; evalAfter: number; bestMove: string | null; bestEval: number; punishment: null } {
-  const evalBefore = evaluate(chess)
-
-  // Find the best move before this move was made
-  const movesBefore = chess.moves({ verbose: true })
-  const maximizing = chess.turn() === 'w'
-  let bestMove: string | null = null
-  let bestEval = maximizing ? -Infinity : Infinity
-
-  for (const m of orderMoves(movesBefore)) {
-    chess.move(m)
-    const ev = alphaBeta(chess, 2, -Infinity, Infinity, !maximizing)
-    chess.undo()
-    if (maximizing ? ev > bestEval : ev < bestEval) {
-      bestEval = ev
-      bestMove = m.san
-    }
-  }
-
-  // Now make the actual move and evaluate
-  chess.move(moveSan)
-  const evalAfter = evaluate(chess)
-  chess.undo()
-
-  return { evalBefore, evalAfter, bestMove, bestEval, punishment: null }
+  return { evalAfter, bestMove: best?.san ?? null, bestEval, punishment: uciMove(after, reply)?.san ?? null }
 }

@@ -46,25 +46,25 @@ function playTone(spec: ToneSpec, startOffsetSec = 0): void {
   osc.stop(t0 + spec.duration + 0.02)
 }
 
-export function playMoveSound(): void {
+function playMoveSound(): void {
   // Soft low thunk
   playTone({ type: 'sine', freq: 220, duration: 0.08, peak: 0.18 })
   playTone({ type: 'triangle', freq: 140, duration: 0.12, peak: 0.10 })
 }
 
-export function playCaptureSound(): void {
+function playCaptureSound(): void {
   // Brighter clack with a downward sweep
   playTone({ type: 'square', freq: 520, freqEnd: 280, duration: 0.10, peak: 0.16 })
   playTone({ type: 'sine', freq: 180, duration: 0.14, peak: 0.10 })
 }
 
-export function playCheckSound(): void {
+function playCheckSound(): void {
   // Two-tone alert
   playTone({ type: 'sine', freq: 660, duration: 0.12, peak: 0.20 })
   playTone({ type: 'sine', freq: 880, duration: 0.16, peak: 0.20 }, 0.10)
 }
 
-export function playGameOverSound(): void {
+function playGameOverSound(): void {
   // Descending three-note flourish
   playTone({ type: 'triangle', freq: 523, duration: 0.18, peak: 0.18 })
   playTone({ type: 'triangle', freq: 392, duration: 0.18, peak: 0.18 }, 0.14)

@@ -40,15 +40,12 @@ describe('engine move after undo during search', () => {
 
     render(<PlayTab settings={settings} updateSettings={() => {}} />)
 
-    // Undo took the game back to 1. e4; the engine must reply to that position.
-    await waitFor(() => {
-      const pgn = JSON.parse(localStorage.getItem(SAVE_KEY)!).pgn as string
-      const replay = new Chess()
-      replay.loadPgn(pgn)
-      expect(replay.history()).toHaveLength(2)
-      expect(replay.history()[0]).toBe('e4')
-    }, { timeout: 3000 })
-    expect(engine.calls).toBe(2)
+    // Undo took back 2. Nf3, so it is the player's turn again.
+    await waitFor(() => expect(engine.calls).toBe(1))
+    await screen.findByText('Your turn')
+    const replay = new Chess()
+    replay.loadPgn(JSON.parse(localStorage.getItem(SAVE_KEY)!).pgn)
+    expect(replay.history()).toEqual(['e4', 'e5'])
     expect(screen.queryByText('Thinking...')).toBeNull()
   })
 })

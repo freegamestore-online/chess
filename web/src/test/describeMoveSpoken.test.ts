@@ -21,6 +21,7 @@ describe('describeMoveSpoken', () => {
   it('narrates castling', () => {
     expect(describeMoveSpoken('O-O', 'w')).toBe('White castles kingside.')
     expect(describeMoveSpoken('O-O-O', 'b')).toBe('Black castles queenside.')
+    expect(describeMoveSpoken('O-O+', 'w')).toBe('White castles kingside. Check!')
   })
 
   it('narrates promotions correctly (regression: =Q used to be parsed as target)', () => {

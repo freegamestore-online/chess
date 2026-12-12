@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, useRef } from 'react'
+import { useState, useRef } from 'react'
 import { Chess, type Square } from 'chess.js'
 import { Piece } from './Piece.tsx'
 
@@ -16,7 +16,6 @@ interface BoardProps {
   previewFen?: string | null
   previewArrow?: { from: Square; to: Square } | null
   // Label shown in the blue banner over a preview. Defaults to "Best alternative".
-  // Pass an empty string to hide the banner entirely.
   previewLabel?: string
   // Arrow drawn on the live board (not in preview mode), e.g. for a hint.
   liveArrow?: { from: Square; to: Square } | null
@@ -39,55 +38,42 @@ export function Board({ chess, flipped, playerColor, onMove, lastMove, selectedS
   const ranks = flipped ? [...RANKS].reverse() : RANKS
   const files = flipped ? [...FILES].reverse() : FILES
 
-  const isInCheck = !isPreview && chess.isCheck()
-  const kingInCheck = isInCheck ? findKing(chess, chess.turn()) : null
+  const kingInCheck = !isPreview && chess.isCheck() ? chess.findPiece({ type: 'k', color: chess.turn() })[0] : null
+  const arrow = isPreview ? previewArrow : liveArrow
+  const center = (sq: Square) => ({ x: files.indexOf(sq[0]) * 100 + 50, y: ranks.indexOf(sq[1]) * 100 + 50 })
 
-  // Get legal moves for selected square
-  const legalTargets = useMemo(
-    () => (selectedSquare
-      ? chess.moves({ square: selectedSquare, verbose: true }).map((move) => move.to)
-      : []),
-    [chess, selectedSquare],
-  )
+  const legalTargets = selectedSquare
+    ? chess.moves({ square: selectedSquare, verbose: true }).map((move) => move.to)
+    : []
 
-  const handleSquareClick = useCallback((sq: Square) => {
-    if (selectedSquare) {
-      if (legalTargets.includes(sq)) {
-        const piece = chess.get(selectedSquare)
-        const isPromotion = piece?.type === 'p' && (sq[1] === '8' || sq[1] === '1')
-        if (isPromotion && piece) {
-          setPendingPromotion({ from: selectedSquare, to: sq, color: piece.color })
-          return
-        }
-        onMove(selectedSquare, sq)
-        onSquareClick?.(null)
-        return
-      }
-      // Clicked same square = deselect, clicked another own piece = reselect
-      if (sq === selectedSquare) {
-        onSquareClick?.(null)
-      } else {
-        const piece = chess.get(sq)
-        onSquareClick?.(piece && piece.color === playerColor ? sq : null)
-      }
+  const tryMove = (from: Square, to: Square) => {
+    const move = chess.moves({ square: from, verbose: true }).find(m => m.to === to)
+    if (move?.promotion) {
+      setPendingPromotion({ from, to, color: move.color })
     } else {
-      const piece = chess.get(sq)
-      if (piece && piece.color === playerColor && chess.turn() === playerColor) {
-        onSquareClick?.(sq)
-      }
+      if (move) onMove(from, to)
+      onSquareClick?.(null)
     }
-  }, [chess, playerColor, selectedSquare, legalTargets, onMove, onSquareClick])
+  }
+
+  const handleSquareClick = (sq: Square) => {
+    const isOwnPiece = chess.get(sq)?.color === playerColor && chess.turn() === playerColor
+    // The pieces of the live game are hidden behind a preview: a tap only leaves it.
+    if (isPreview) onSquareClick?.(null)
+    else if (selectedSquare && legalTargets.includes(sq)) tryMove(selectedSquare, sq)
+    else if (isOwnPiece && sq !== selectedSquare) onSquareClick?.(sq)
+    else if (selectedSquare) onSquareClick?.(null)
+  }
 
   const dragStartRef = useRef<{ sq: Square; x: number; y: number; started: boolean } | null>(null)
 
-  const handlePointerDown = useCallback((e: React.PointerEvent, sq: Square) => {
-    const piece = chess.get(sq)
-    if (!piece || piece.color !== playerColor || chess.turn() !== playerColor) return
+  const handlePointerDown = (e: React.PointerEvent, sq: Square) => {
+    if (isPreview || chess.get(sq)?.color !== playerColor || chess.turn() !== playerColor) return
 
     dragStartRef.current = { sq, x: e.clientX, y: e.clientY, started: false }
-  }, [chess, playerColor])
+  }
 
-  const handleDragMove = useCallback((e: React.PointerEvent) => {
+  const handleDragMove = (e: React.PointerEvent) => {
     const start = dragStartRef.current
     if (!start) return
 
@@ -97,20 +83,17 @@ export function Board({ chess, flipped, playerColor, onMove, lastMove, selectedS
       const dy = e.clientY - start.y
       if (dx * dx + dy * dy < 64) return
       start.started = true
-      const piece = chess.get(start.sq)
-      if (piece) {
-        setDragFrom(start.sq)
-        onSquareClick?.(start.sq)
-      }
+      setDragFrom(start.sq)
+      onSquareClick?.(start.sq)
     }
 
     if (!dragFrom) return
     e.preventDefault()
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
     setDragPos({ x: (e.clientX - rect.left) * 800 / rect.width, y: (e.clientY - rect.top) * 800 / rect.height })
-  }, [chess, dragFrom, onSquareClick])
+  }
 
-  const handleDragEnd = useCallback((e: React.PointerEvent) => {
+  const handleDragEnd = (e: React.PointerEvent) => {
     const start = dragStartRef.current
     dragStartRef.current = null
 
@@ -135,33 +118,24 @@ export function Board({ chess, flipped, playerColor, onMove, lastMove, selectedS
       const rank = ranks[row]
       const to = `${file}${rank}` as Square
 
-      if (to !== dragFrom) {
-        const piece = chess.get(dragFrom)
-        const isPromotion = piece?.type === 'p' && (to[1] === '8' || to[1] === '1')
-        if (isPromotion && piece) {
-          setPendingPromotion({ from: dragFrom, to, color: piece.color })
-        } else {
-          onMove(dragFrom, to)
-          onSquareClick?.(null)
-        }
-      }
+      if (to !== dragFrom) tryMove(dragFrom, to)
     }
 
     setDragFrom(null)
     setDragPos(null)
-  }, [dragFrom, chess, files, ranks, onMove, onSquareClick])
+  }
 
-  const confirmPromotion = useCallback((piece: 'q' | 'r' | 'b' | 'n') => {
+  const confirmPromotion = (piece: 'q' | 'r' | 'b' | 'n') => {
     if (!pendingPromotion) return
     onMove(pendingPromotion.from, pendingPromotion.to, piece)
     setPendingPromotion(null)
     onSquareClick?.(null)
-  }, [pendingPromotion, onMove, onSquareClick])
+  }
 
-  const cancelPromotion = useCallback(() => {
+  const cancelPromotion = () => {
     setPendingPromotion(null)
     onSquareClick?.(null)
-  }, [onSquareClick])
+  }
 
   return (
     // The board is limited by width, not height, so it stays square on short screens (a
@@ -292,69 +266,24 @@ export function Board({ chess, flipped, playerColor, onMove, lastMove, selectedS
           </text>
         ))}
 
-        {/* Preview arrow for best move */}
-        {isPreview && previewArrow && (() => {
-          const fromCol = files.indexOf(previewArrow.from[0])
-          const fromRow = ranks.indexOf(previewArrow.from[1])
-          const toCol = files.indexOf(previewArrow.to[0])
-          const toRow = ranks.indexOf(previewArrow.to[1])
-          if (fromCol < 0 || fromRow < 0 || toCol < 0 || toRow < 0) return null
-          const x1 = fromCol * 100 + 50
-          const y1 = fromRow * 100 + 50
-          const x2 = toCol * 100 + 50
-          const y2 = toRow * 100 + 50
-          return (
-            <g style={{ pointerEvents: 'none' }}>
-              <defs>
-                <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-                  <polygon points="0 0, 10 3.5, 0 7" fill="rgba(85, 160, 255, 0.85)" />
-                </marker>
-              </defs>
-              <line
-                x1={x1} y1={y1} x2={x2} y2={y2}
-                stroke="rgba(85, 160, 255, 0.7)" strokeWidth={14} strokeLinecap="round"
-                markerEnd="url(#arrowhead)"
-              />
-            </g>
-          )
-        })()}
+        {arrow && (
+          <Arrow
+            id={isPreview ? 'arrowhead' : 'hint-arrowhead'}
+            color={isPreview ? '85, 160, 255' : '255, 200, 80'}
+            from={center(arrow.from)}
+            to={center(arrow.to)}
+          />
+        )}
 
         {/* Preview overlay label */}
-        {isPreview && previewLabel && (
-          <rect x={0} y={0} width={800} height={32} fill="rgba(85, 160, 255, 0.85)" rx={0} style={{ pointerEvents: 'none' }} />
+        {isPreview && (
+          <>
+            <rect x={0} y={0} width={800} height={32} fill="rgba(85, 160, 255, 0.85)" style={{ pointerEvents: 'none' }} />
+            <text className="board-banner" x={400} y={17} dominantBaseline="central" textAnchor="middle" fontWeight={700} fill="white" style={{ pointerEvents: 'none' }}>
+              {previewLabel}
+            </text>
+          </>
         )}
-        {isPreview && previewLabel && (
-          <text className="board-banner" x={400} y={17} dominantBaseline="central" textAnchor="middle" fontWeight={700} fill="white" style={{ pointerEvents: 'none' }}>
-            {previewLabel}
-          </text>
-        )}
-
-        {/* Live arrow (e.g. hint) — only when not previewing */}
-        {!isPreview && liveArrow && (() => {
-          const fromCol = files.indexOf(liveArrow.from[0])
-          const fromRow = ranks.indexOf(liveArrow.from[1])
-          const toCol = files.indexOf(liveArrow.to[0])
-          const toRow = ranks.indexOf(liveArrow.to[1])
-          if (fromCol < 0 || fromRow < 0 || toCol < 0 || toRow < 0) return null
-          const x1 = fromCol * 100 + 50
-          const y1 = fromRow * 100 + 50
-          const x2 = toCol * 100 + 50
-          const y2 = toRow * 100 + 50
-          return (
-            <g style={{ pointerEvents: 'none' }}>
-              <defs>
-                <marker id="hint-arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-                  <polygon points="0 0, 10 3.5, 0 7" fill="rgba(255, 200, 80, 0.9)" />
-                </marker>
-              </defs>
-              <line
-                x1={x1} y1={y1} x2={x2} y2={y2}
-                stroke="rgba(255, 200, 80, 0.75)" strokeWidth={14} strokeLinecap="round"
-                markerEnd="url(#hint-arrowhead)"
-              />
-            </g>
-          )
-        })()}
 
         {/* Promotion picker overlay */}
         {!isPreview && pendingPromotion && (() => {
@@ -430,15 +359,19 @@ export function Board({ chess, flipped, playerColor, onMove, lastMove, selectedS
   )
 }
 
-function findKing(chess: Chess, color: 'w' | 'b'): Square | null {
-  const board = chess.board()
-  for (let r = 0; r < 8; r++) {
-    for (let c = 0; c < 8; c++) {
-      const p = board[r][c]
-      if (p && p.type === 'k' && p.color === color) {
-        return `${FILES[c]}${RANKS[r]}` as Square
-      }
-    }
-  }
-  return null
+function Arrow({ id, color, from, to }: { id: string; color: string; from: { x: number; y: number }; to: { x: number; y: number } }) {
+  return (
+    <g style={{ pointerEvents: 'none' }}>
+      <defs>
+        <marker id={id} markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+          <polygon points="0 0, 10 3.5, 0 7" fill={`rgba(${color}, 0.85)`} />
+        </marker>
+      </defs>
+      <line
+        x1={from.x} y1={from.y} x2={to.x} y2={to.y}
+        stroke={`rgba(${color}, 0.7)`} strokeWidth={14} strokeLinecap="round"
+        markerEnd={`url(#${id})`}
+      />
+    </g>
+  )
 }

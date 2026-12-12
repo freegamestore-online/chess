@@ -4,12 +4,10 @@ import type { MoveAnalysis } from '../types.ts'
 interface MoveListProps {
   history: string[]
   analyses: Record<number, MoveAnalysis>
-  onShowAlternative?: (moveIndex: number, analysis: MoveAnalysis) => void
-  activeAlternative?: number | null
-  // Optional review-mode props. When onJumpToMove is provided, move cells
-  // become clickable and the one at activeReviewMove (if any) is highlighted.
-  onJumpToMove?: (moveIndex: number) => void
-  activeReviewMove?: number | null
+  onShowAlternative: (moveIndex: number, analysis: MoveAnalysis) => void
+  activeAlternative: number | null
+  onJumpToMove: (moveIndex: number) => void
+  activeReviewMove: number | null
 }
 
 const CATEGORY_COLORS: Record<MoveAnalysis['category'], string> = {
@@ -52,7 +50,7 @@ export function MoveList({ history, analyses, onShowAlternative, activeAlternati
   const bottomRef = useRef<HTMLDivElement>(null)
 
   // Follow the game as it is played, but don't scroll away from a move under review.
-  const reviewing = activeReviewMove != null
+  const reviewing = activeReviewMove !== null
   useEffect(() => {
     if (!reviewing) bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
   }, [history.length, reviewing])
@@ -68,38 +66,24 @@ export function MoveList({ history, analyses, onShowAlternative, activeAlternati
   const entries: React.ReactNode[] = []
 
   for (let i = 0; i < history.length; i += 2) {
-    const moveNum = Math.floor(i / 2) + 1
-    const white = history[i]
-    const black = history[i + 1]
-    const whiteAnalysis = analyses[i]
-    const blackAnalysis = analyses[i + 1]
-
+    const turn = [i, i + 1].filter(index => index < history.length)
     entries.push(
-      <div key={`move-${moveNum}`} className="flex items-baseline gap-1.5 py-0.5">
-        <span className="w-6 text-right text-[var(--muted)] text-xs shrink-0 font-mono">{moveNum}.</span>
-        <MoveCell move={white} analysis={whiteAnalysis} onClick={onJumpToMove ? () => onJumpToMove(i) : undefined} active={activeReviewMove === i} />
-        {black && <MoveCell move={black} analysis={blackAnalysis} onClick={onJumpToMove ? () => onJumpToMove(i + 1) : undefined} active={activeReviewMove === i + 1} />}
+      <div key={`move-${i}`} className="flex items-baseline gap-1.5 py-0.5">
+        <span className="w-6 text-right text-[var(--muted)] text-xs shrink-0 font-mono">{i / 2 + 1}.</span>
+        {turn.map(index => (
+          <MoveCell key={index} move={history[index]} analysis={analyses[index]} onClick={() => onJumpToMove(index)} active={activeReviewMove === index} />
+        ))}
       </div>
     )
-
-    if (whiteAnalysis && whiteAnalysis.category !== 'good') {
+    for (const index of turn) {
+      const analysis = analyses[index]
+      if (!analysis || analysis.category === 'good') continue
       entries.push(
         <AnalysisRow
-          key={`analysis-w-${moveNum}`}
-          analysis={whiteAnalysis}
-          active={activeAlternative === i}
-          onClick={() => onShowAlternative?.(i, whiteAnalysis)}
-        />
-      )
-    }
-
-    if (blackAnalysis && blackAnalysis.category !== 'good') {
-      entries.push(
-        <AnalysisRow
-          key={`analysis-b-${moveNum}`}
-          analysis={blackAnalysis}
-          active={activeAlternative === (i + 1)}
-          onClick={() => onShowAlternative?.(i + 1, blackAnalysis)}
+          key={`analysis-${index}`}
+          analysis={analysis}
+          active={activeAlternative === index}
+          onClick={() => onShowAlternative(index, analysis)}
         />
       )
     }
@@ -113,27 +97,19 @@ export function MoveList({ history, analyses, onShowAlternative, activeAlternati
   )
 }
 
-function MoveCell({ move, analysis, onClick, active }: { move: string; analysis?: MoveAnalysis; onClick?: () => void; active?: boolean }) {
+function MoveCell({ move, analysis, onClick, active }: { move: string; analysis?: MoveAnalysis; onClick: () => void; active: boolean }) {
   const color = analysis ? CATEGORY_COLORS[analysis.category] : ''
   const symbol = analysis ? CATEGORY_SYMBOLS[analysis.category] : ''
   const activeStyle = active ? 'bg-[var(--accent)]/15 rounded-[0.25rem]' : ''
 
-  if (onClick) {
-    return (
-      <button
-        type="button"
-        onClick={onClick}
-        className={`w-16 text-left text-sm font-mono font-semibold px-1 ${color} ${activeStyle} hover:bg-[var(--glass-hover)] rounded-[0.25rem]`}
-      >
-        {move}{symbol}
-      </button>
-    )
-  }
-
   return (
-    <span className={`w-16 text-sm font-mono font-semibold px-1 ${color} ${activeStyle}`}>
+    <button
+      type="button"
+      onClick={onClick}
+      className={`w-16 text-left text-sm font-mono font-semibold px-1 ${color} ${activeStyle} hover:bg-[var(--glass-hover)] rounded-[0.25rem]`}
+    >
       {move}{symbol}
-    </span>
+    </button>
   )
 }
 

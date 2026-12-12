@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Chess, type Square } from 'chess.js'
 import { Board } from './Board.tsx'
+import { ControlButton } from './GameControls.tsx'
 import { PuzzleFilters } from './PuzzleFilters.tsx'
 import { savePuzzleAttempt, type PuzzleAttempt } from '../services/history.ts'
 import {
@@ -146,9 +147,7 @@ function PuzzleTrainer({ puzzles, flipped, onFlip, initialPuzzleId }: PuzzleTabP
     if (!expectedUci) return false
 
     const userUci = `${from}${to}${promotion ?? ''}`
-    // Lichess solutions accept any move that reaches mate when the position is mate-in-one,
-    // but for simplicity here we require the exact UCI match.
-    if (userUci !== expectedUci && !sameDestinationMate(chess, from, to, promotion)) {
+    if (userUci !== expectedUci && !isMate(chess, from, to, promotion)) {
       // Wrong move — animate the attempt, then revert
       const attempted = applyUci(chess, userUci)
       if (attempted) {
@@ -159,7 +158,7 @@ function PuzzleTrainer({ puzzles, flipped, onFlip, initialPuzzleId }: PuzzleTabP
         boardTimer.current = setTimeout(() => {
           chess.undo()
           setFen(chess.fen())
-          setLastMove(null)
+          setLastMove(lastMove)
         }, 700)
       }
       return false
@@ -200,7 +199,7 @@ function PuzzleTrainer({ puzzles, flipped, onFlip, initialPuzzleId }: PuzzleTabP
 
     setMoveIndex(nextIdx)
     return true
-  }, [chess, currentPuzzle, moveIndex, solutionMoves, status, userColor, solved, recordAttempt])
+  }, [chess, currentPuzzle, lastMove, moveIndex, solutionMoves, status, userColor, solved, recordAttempt])
 
   const startRound = (candidates: Puzzle[]) => {
     if (attempt.current?.outcome === 'in-progress') {
@@ -271,19 +270,17 @@ function PuzzleTrainer({ puzzles, flipped, onFlip, initialPuzzleId }: PuzzleTabP
           )}
         </div>}
 
-        <div suppressHydrationWarning>
-          {/* Used by /qa to inspect fen — no UX impact */}
-          <span className="sr-only" data-fen={fen} />
-        </div>
+        {/* For tests */}
+        <span className="sr-only" data-fen={fen} />
       </div>
 
       <div className="flex flex-col gap-1.5 lg:gap-3 flex-1 lg:min-w-[240px] min-h-0 min-w-0 overflow-y-auto">
         <PuzzleFilters filter={filter} themes={themes} onChange={changeFilter} />
 
         <div className="flex gap-1.5 overflow-x-auto shrink-0">
-          <ActionButton onClick={() => startRound(matching)} disabled={matching.length === 0}>Next Puzzle</ActionButton>
-          <ActionButton onClick={showHint} disabled={!canMove}>Hint</ActionButton>
-          <ActionButton onClick={onFlip}>Flip</ActionButton>
+          <ControlButton onClick={() => startRound(matching)} disabled={matching.length === 0}>Next Puzzle</ControlButton>
+          <ControlButton onClick={showHint} disabled={!canMove}>Hint</ControlButton>
+          <ControlButton onClick={onFlip}>Flip</ControlButton>
         </div>
 
         {round && feedback && (
@@ -339,18 +336,6 @@ function ProgressRow({ label, puzzles, solved }: { label: string; puzzles: Puzzl
   )
 }
 
-function ActionButton({ children, onClick, disabled }: { children: React.ReactNode; onClick: () => void; disabled?: boolean }) {
-  return (
-    <button
-      className="rounded-[0.75rem] border border-[var(--line)] bg-[var(--glass)] px-3 min-h-[2.75rem] min-w-[2.75rem] text-xs font-semibold text-[var(--muted)] hover:bg-[var(--glass-hover)] hover:text-[var(--ink)] disabled:opacity-50"
-      onClick={onClick}
-      disabled={disabled}
-    >
-      {children}
-    </button>
-  )
-}
-
 // Apply a UCI move to a chess.js instance. Returns the Move object or null on failure.
 function applyUci(chess: Chess, uci: string) {
   const from = uci.slice(0, 2)
@@ -363,19 +348,9 @@ function applyUci(chess: Chess, uci: string) {
   }
 }
 
-// Mate-in-one tolerance: if the user's move delivers checkmate and the expected move also did,
-// accept it as correct (Lichess records one specific move but mate has multiple solutions).
-function sameDestinationMate(chess: Chess, from: Square, to: Square, promotion?: string): boolean {
-  const before = chess.fen()
-  try {
-    const m = chess.move({ from, to, promotion })
-    if (!m) return false
-    const isMate = chess.isCheckmate()
-    chess.load(before)
-    return isMate
-  } catch {
-    chess.load(before)
-    return false
-  }
+// Any mate is correct: Lichess records one specific move, but there can be several.
+function isMate(chess: Chess, from: Square, to: Square, promotion?: string): boolean {
+  const move = chess.moves({ square: from, verbose: true }).find(m => m.to === to && m.promotion === promotion)
+  return move?.san.endsWith('#') ?? false
 }
 

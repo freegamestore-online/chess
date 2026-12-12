@@ -34,4 +34,39 @@ describe('parseVoiceMove', () => {
     expect(parseVoiceMove('zzz qqq', c)).toBe(null)
     expect(parseVoiceMove('', c)).toBe(null)
   })
+
+  it('moves the piece that was named, not another that can reach the square', () => {
+    // Both knights and the pawn can go to c3
+    const c = new Chess('4k3/8/8/8/8/8/2P1N3/1N2K3 w - - 0 1')
+    expect(parseVoiceMove('knight to c3', c)).toMatch(/^N/)
+    expect(parseVoiceMove('pawn c3', c)).toBe('c3')
+    expect(parseVoiceMove('rook c3', c)).toBe(null)
+  })
+
+  it('captures with the piece that was named', () => {
+    const c = new Chess('4k3/8/8/3p4/4P3/2N5/8/4K3 w - - 0 1')
+    expect(parseVoiceMove('pawn takes d5', c)).toBe('exd5')
+    expect(parseVoiceMove('knight takes on d5', c)).toBe('Nxd5')
+    expect(parseVoiceMove('takes on d5', c)).toMatch(/x/)
+  })
+
+  it('understands spoken numbers and letters', () => {
+    const c = new Chess()
+    expect(parseVoiceMove('knight to f three', c)).toBe('Nf3')
+    expect(parseVoiceMove('he four', c)).toBe('e4')
+    expect(parseVoiceMove('d for', c)).toBe('d4')
+  })
+
+  it('handles "castles", and castling that gives check', () => {
+    const c = new Chess('5k2/8/8/8/8/8/8/4K2R w K - 0 1')
+    expect(parseVoiceMove('castles kingside', c)).toBe('O-O+')
+    expect(parseVoiceMove('castle king side', c)).toBe('O-O+')
+    expect(parseVoiceMove('castle queenside', c)).toBe(null)
+  })
+
+  it('promotes to a queen', () => {
+    const c = new Chess('8/4P1k1/8/8/8/8/8/4K3 w - - 0 1')
+    expect(parseVoiceMove('pawn to e8', c)).toBe('e8=Q')
+    expect(parseVoiceMove('e8', c)).toBe('e8=Q')
+  })
 })

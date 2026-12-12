@@ -18,7 +18,6 @@ describe('playPersistence', () => {
     const init = computeInitialPlayState('w')
     expect(init.chess.history()).toEqual([])
     expect(init.fen).toBe(new Chess().fen())
-    expect(init.lastMove).toBeNull()
     expect(init.analyses).toEqual({})
     expect(init.gameStatus).toBe('playing')
   })
@@ -43,7 +42,6 @@ describe('playPersistence', () => {
 
     const init = computeInitialPlayState('w')
     expect(init.chess.history()).toEqual(['e4', 'e5', 'Nf3'])
-    expect(init.lastMove).toEqual({ from: 'g1', to: 'f3' })
     expect(init.analyses[0]?.move).toBe('e4')
     expect(init.gameStatus).toBe('playing')
   })

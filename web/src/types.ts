@@ -9,7 +9,7 @@ export interface Puzzle {
   themes: string[]
 }
 
-export type PuzzleStatus = 'playing' | 'solved' | 'failed'
+export type PuzzleStatus = 'playing' | 'solved'
 
 export type Difficulty = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10
 
@@ -29,13 +29,6 @@ export const DIFFICULTY_LABELS: Record<Difficulty, string> = {
 export type PlayerColor = 'w' | 'b'
 
 export type GameStatus = 'playing' | 'checkmate' | 'stalemate' | 'draw' | 'resigned'
-
-export interface GameState {
-  playerColor: PlayerColor
-  difficulty: Difficulty
-  status: GameStatus
-  winner?: PlayerColor
-}
 
 export interface MoveAnalysis {
   move: string

@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { playSoundForMove } from '../services/sounds.ts'
 
 interface FakeAudioCtx {
   oscillators: Array<{ type: OscillatorType; freq: number }>
@@ -8,10 +7,10 @@ interface FakeAudioCtx {
 function installFakeAudio(): FakeAudioCtx {
   const calls: FakeAudioCtx = { oscillators: [] }
   const fakeOsc = () => {
-    const o: any = {
-      type: 'sine',
+    const o = {
+      type: 'sine' as OscillatorType,
       frequency: {
-        setValueAtTime: (v: number) => { o.__freq = v },
+        setValueAtTime: (v: number) => { calls.oscillators.push({ type: o.type, freq: v }) },
         exponentialRampToValueAtTime: () => {},
       },
       connect: () => ({ connect: () => {} }),
@@ -28,20 +27,11 @@ function installFakeAudio(): FakeAudioCtx {
     state = 'running'
     currentTime = 0
     resume() { return Promise.resolve() }
-    createOscillator() {
-      const o = fakeOsc()
-      const setVal = o.frequency.setValueAtTime
-      o.frequency.setValueAtTime = (v: number) => {
-        calls.oscillators.push({ type: o.type, freq: v })
-        return setVal(v)
-      }
-      return o
-    }
+    createOscillator() { return fakeOsc() }
     createGain() { return fakeGain() }
     destination = {}
   }
-  ;(globalThis as any).window = (globalThis as any).window ?? {}
-  ;(globalThis as any).window.AudioContext = FakeAudioContext
+  vi.stubGlobal('AudioContext', FakeAudioContext)
   return calls
 }
 

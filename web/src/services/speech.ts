@@ -1,22 +1,16 @@
-export type SpeechState = {
-  isListening: boolean
-  transcript: string
-  isSpeaking: boolean
-  error: string | null
-}
+const LANG = 'en-US'
 
-type Listener = () => void
-type ListenOptions = {
-  continuous?: boolean
-  interimResults?: boolean
-  onStart?: () => void
-  onInterim?: (text: string) => void
-  onEnd?: () => void
-  onError?: (error: string) => void
+interface ListenHandlers {
+  onResult: (text: string) => void
+  onInterim: (text: string) => void
+  // Recognition ended by itself, as browsers do after a silence
+  onEnd: () => void
+  // Listening is not possible, so starting again won't help
+  onError: (error: string) => void
 }
 
 class SpeechService {
-  private listeners: Listener[] = []
+  private listeners: (() => void)[] = []
   private recognition: SpeechRecognition | null = null
   // Undefined in browsers/webviews without Web Speech synthesis; speaking is then a no-op.
   private synthesis: SpeechSynthesis | undefined = window.speechSynthesis
@@ -24,12 +18,7 @@ class SpeechService {
   // Mirrors the "Audio narration" setting; useApplySettings keeps it in sync.
   private narration = true
 
-  state: SpeechState = {
-    isListening: false,
-    transcript: '',
-    isSpeaking: false,
-    error: null,
-  }
+  isListening = false
 
   constructor() {
     if (!this.synthesis) return
@@ -42,132 +31,84 @@ class SpeechService {
     }
   }
 
-  subscribe(fn: Listener) {
+  subscribe(fn: () => void) {
     this.listeners.push(fn)
     return () => { this.listeners = this.listeners.filter(l => l !== fn) }
   }
 
-  private notify() {
-    this.state = { ...this.state }
+  private setListening(isListening: boolean) {
+    this.isListening = isListening
     this.listeners.forEach(fn => fn())
   }
 
-  startListening(lang: string, onResult: (text: string) => void, options: ListenOptions = {}) {
+  startListening({ onResult, onInterim, onEnd, onError }: ListenHandlers) {
     this.stopListening()
 
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition
     if (!SR) {
-      this.state.error = 'Speech recognition not supported'
-      this.notify()
-      options.onError?.(this.state.error)
+      onError('unsupported')
       return
     }
 
-    this.recognition = new SR()
-    this.recognition.lang = lang
-    this.recognition.interimResults = options.interimResults ?? true
-    this.recognition.continuous = options.continuous ?? false
+    const recognition = new SR()
+    this.recognition = recognition
+    recognition.lang = LANG
+    recognition.interimResults = true
+    recognition.continuous = true
 
-    this.recognition.onstart = () => {
-      this.state.isListening = true
-      this.state.transcript = ''
-      this.state.error = null
-      this.notify()
-      options.onStart?.()
-    }
+    recognition.onstart = () => this.setListening(true)
 
-    this.recognition.onresult = (e) => {
-      let final = ''
-      let interim = ''
-      for (let i = 0; i < e.results.length; i++) {
-        const sentence = e.results[i]
-        if (sentence.isFinal) {
-          final += sentence[0].transcript
-        } else {
-          interim += sentence[0].transcript
-        }
+    recognition.onresult = (e) => {
+      // `results` keeps every phrase since listening started; only those from resultIndex on are new.
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const text = e.results[i][0].transcript.trim()
+        if (e.results[i].isFinal) onResult(text)
+        else onInterim(text)
       }
-      this.state.transcript = final || interim
-      this.notify()
-      if (interim) options.onInterim?.(interim)
-      if (final) onResult(final.trim())
     }
 
-    this.recognition.onerror = (e) => {
-      if (e.error !== 'aborted') {
-        this.state.error = e.error
-      }
-      this.state.isListening = false
-      this.notify()
-      options.onError?.(e.error)
+    recognition.onerror = (e) => {
+      if (e.error !== 'no-speech' && e.error !== 'aborted') onError(e.error)
     }
 
-    this.recognition.onend = () => {
-      this.state.isListening = false
-      this.notify()
-      options.onEnd?.()
+    recognition.onend = () => {
+      this.setListening(false)
+      onEnd()
     }
 
-    this.recognition.start()
+    recognition.start()
   }
 
   stopListening() {
-    if (this.recognition) {
-      this.recognition.stop()
-    }
+    const { recognition } = this
+    if (!recognition) return
+    this.recognition = null
+    recognition.onstart = recognition.onresult = recognition.onerror = recognition.onend = null
+    recognition.abort()
+    this.setListening(false)
   }
 
-  speak(text: string, lang = 'en-US'): Promise<void> {
-    const synthesis = this.synthesis
-    if (!synthesis || !this.narration) return Promise.resolve()
-    const doSpeak = () => new Promise<void>((resolve) => {
+  speak(text: string) {
+    const { synthesis } = this
+    if (!synthesis || !this.narration) return
+
+    const speakNow = () => {
       synthesis.cancel()
       const utterance = new SpeechSynthesisUtterance(text)
-      utterance.lang = lang
+      utterance.lang = LANG
       utterance.rate = 0.9
-
-      const voices = synthesis.getVoices()
-      const match = voices.find(v => v.lang.startsWith(lang))
-      if (match) utterance.voice = match
-
-      utterance.onstart = () => {
-        this.state.isSpeaking = true
-        this.notify()
-      }
-      utterance.onend = () => {
-        this.state.isSpeaking = false
-        this.notify()
-        resolve()
-      }
-      utterance.onerror = () => {
-        this.state.isSpeaking = false
-        this.notify()
-        resolve()
-      }
-
+      const voice = synthesis.getVoices().find(v => v.lang.startsWith(LANG))
+      if (voice) utterance.voice = voice
       synthesis.speak(utterance)
-    })
-
-    if (!this.voicesLoaded) {
-      return new Promise<void>((resolve) => {
-        synthesis.addEventListener('voiceschanged', () => {
-          this.voicesLoaded = true
-          doSpeak().then(resolve)
-        }, { once: true })
-      })
     }
-    return doSpeak()
+
+    if (this.voicesLoaded) speakNow()
+    else synthesis.addEventListener('voiceschanged', speakNow, { once: true })
   }
 
   setNarration(on: boolean) {
     this.narration = on
-    if (!on) this.stopSpeaking()
-  }
-
-  stopSpeaking() {
-    this.synthesis?.cancel()
-    this.state.isSpeaking = false
-    this.notify()
+    if (!on) this.synthesis?.cancel()
   }
 }
 

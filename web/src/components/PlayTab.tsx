@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
+import { useState, useCallback, useEffect, useEffectEvent, useRef } from 'react'
 import { Chess, type Square } from 'chess.js'
 import { Board } from './Board.tsx'
 import { MoveList } from './MoveList.tsx'
@@ -10,7 +10,7 @@ import { GameOverBanner } from './GameOverBanner.tsx'
 import { GameSummary } from './GameSummary.tsx'
 import { CopyPgnButton } from './CopyPgnButton.tsx'
 import { VoiceInstructions } from './VoiceInstructions.tsx'
-import { findBestMove, evaluatePosition, findBestMoveSF, evaluatePositionSF, shouldUseStockfish } from '../services/engine.ts'
+import { findBestMove, evaluatePosition, findBestMoveSF, evaluatePositionSF, isStockfishLevel } from '../services/engine.ts'
 import { stockfish } from '../services/stockfish.ts'
 import { analyzePlayerMove, describeMoveSpoken, getPositionAdvice, previewBestMove, type BestMovePreview } from '../services/analysis.ts'
 import { parseVoiceMove } from '../services/voiceMoves.ts'
@@ -21,7 +21,7 @@ import { gameResult, useGameRecorder } from '../services/gameRecorder.ts'
 import { playSoundForMove } from '../services/sounds.ts'
 import { speech } from '../services/speech.ts'
 import { useSound } from '@freegamestore/games'
-import { useSpeech } from '../hooks.ts'
+import { useVoiceInput } from '../hooks.ts'
 import type { Settings } from '../services/settings.ts'
 import { DIFFICULTY_LABELS, type MoveAnalysis, type GameStatus } from '../types.ts'
 
@@ -30,12 +30,18 @@ interface PlayTabProps {
   updateSettings: (patch: Partial<Settings>) => void
 }
 
+const VOICE_ERRORS: Record<string, string> = {
+  'unsupported': "This browser doesn't support voice control.",
+  'not-allowed': 'Voice control needs permission to use the microphone.',
+  'audio-capture': 'No microphone was found.',
+  'network': 'Voice control needs an internet connection in this browser.',
+}
+
 export function PlayTab({ settings, updateSettings }: PlayTabProps) {
   const { muted } = useSound()
   const [initial] = useState(() => computeInitialPlayState(settings.playerColor))
   const [chess] = useState(initial.chess)
   const [fen, setFen] = useState(initial.fen)
-  const [lastMove, setLastMove] = useState<{ from: Square; to: Square } | null>(initial.lastMove)
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null)
   const [analyses, setAnalyses] = useState<Record<number, MoveAnalysis>>(initial.analyses)
   const [alternativePreview, setAlternativePreview] = useState<(BestMovePreview & { moveIndex: number }) | null>(null)
@@ -47,10 +53,7 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
   const [thinking, setThinking] = useState(false)
   const [evaluation, setEvaluation] = useState(0)
   const [heardText, setHeardText] = useState('')
-  const speechState = useSpeech()
-  const [sfReady, setSfReady] = useState(false)
-  const listeningRef = useRef(false)
-  const voiceRestartRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [sfReady, setSfReady] = useState(stockfish.ready)
   // Bumped whenever the position is changed outside normal play (new game, undo, resign)
   // so an engine search that was started on the old position is discarded.
   const positionGenRef = useRef(0)
@@ -62,10 +65,18 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
 
   // Lazily load Stockfish when difficulty 3+
   useEffect(() => {
-    if (settings.difficulty >= 3 && !stockfish.ready && !stockfish.failed) {
-      stockfish.init().then((ok) => setSfReady(ok))
-    }
+    if (isStockfishLevel(settings.difficulty)) stockfish.init().then(setSfReady)
   }, [settings.difficulty])
+
+  // Searches still running when the player leaves this screen must not play or speak.
+  useEffect(() => () => {
+    positionGenRef.current++
+    gameGenRef.current++
+  }, [])
+
+  const say = useCallback((text: string) => {
+    if (!muted) speech.speak(text)
+  }, [muted])
 
   // Evaluate position whenever it changes (skip while engine is thinking)
   useEffect(() => {
@@ -84,25 +95,24 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
     initial.record,
   )
 
+  // Leave the review or preview of another position
+  const showLiveBoard = () => {
+    setReviewMoveIndex(null)
+    setAlternativePreview(null)
+  }
+
   const updateGameStatus = useCallback(() => {
     if (chess.isCheckmate()) {
-      const winner = chess.turn() === 'w' ? 'b' : 'w'
       setGameStatus('checkmate')
-      const msg = winner === playerColor ? 'Checkmate! You win!' : "Checkmate. You lost."
-      setCoaching(msg)
-      if (!muted) speech.speak(msg)
+      say(chess.turn() === playerColor ? 'Checkmate. You lost.' : 'Checkmate! You win!')
     } else if (chess.isStalemate()) {
       setGameStatus('stalemate')
-      const msg = "Stalemate! It's a draw."
-      setCoaching(msg)
-      if (!muted) speech.speak(msg)
+      say("Stalemate! It's a draw.")
     } else if (chess.isDraw()) {
       setGameStatus('draw')
-      const msg = "Draw!"
-      setCoaching(msg)
-      if (!muted) speech.speak(msg)
+      say('Draw!')
     }
-  }, [chess, playerColor, muted])
+  }, [chess, playerColor, say])
 
   const makeEngineMove = useCallback(async () => {
     if (chess.isGameOver() || chess.turn() === playerColor) return
@@ -114,7 +124,7 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
       await new Promise(r => setTimeout(r, 100))
       if (gen !== positionGenRef.current) return
 
-      const move = shouldUseStockfish(settings.difficulty)
+      const move = isStockfishLevel(settings.difficulty) && await stockfish.init()
         ? await findBestMoveSF(chess, settings.difficulty)
         : findBestMove(chess, settings.difficulty)
 
@@ -123,21 +133,16 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
 
       const played = chess.move(move)
       setFen(chess.fen())
-      setLastMove({ from: move.from, to: move.to })
       setSelectedSquare(null)
       playSoundForMove(played, muted)
-
-      const desc = describeMoveSpoken(move.san, chess.turn() === 'w' ? 'b' : 'w')
-      if (!muted) speech.speak(desc)
-
-      const advice = getPositionAdvice(chess, playerColor)
-      if (advice && settings.showCoaching) setCoaching(advice)
+      say(describeMoveSpoken(played.san, played.color))
+      if (settings.showCoaching) setCoaching(getPositionAdvice(chess))
 
       updateGameStatus()
     } finally {
       setThinking(false)
     }
-  }, [chess, playerColor, settings.difficulty, muted, settings.showCoaching, updateGameStatus])
+  }, [chess, playerColor, settings.difficulty, muted, say, settings.showCoaching, updateGameStatus])
 
   // After state change, check if engine should move
   useEffect(() => {
@@ -148,19 +153,16 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
     }
   }, [fen, gameStatus, chess, playerColor, thinking, makeEngineMove])
 
-  const handleMove = useCallback((from: Square, to: Square, promotion?: string): boolean => {
+  const handleMove = (from: Square, to: Square, promotion?: string): boolean => {
     if (!isPlayerTurn) return false
 
     const moveBefore = chess.fen()
     try {
       const move = chess.move({ from, to, promotion })
-      if (!move) return false
-
       const moveIndex = chess.history().length - 1
       setFen(chess.fen())
-      setLastMove({ from, to })
       setSelectedSquare(null)
-      setAlternativePreview(null)
+      showLiveBoard()
       playSoundForMove(move, muted)
       updateGameStatus()
 
@@ -173,9 +175,7 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
           const played = chess.history({ verbose: true })[moveIndex]
           if (gameGen !== gameGenRef.current || played?.before !== moveBefore || played.san !== move.san) return
           setAnalyses(prev => ({ ...prev, [moveIndex]: analysis }))
-          if (analysis.category !== 'good' && !muted) {
-            speech.speak(analysis.explanation)
-          }
+          if (analysis.category !== 'good') say(analysis.explanation)
         })
       }
 
@@ -183,146 +183,87 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
     } catch {
       return false
     }
-  }, [chess, isPlayerTurn, playerColor, settings.showCoaching, muted, settings.difficulty, updateGameStatus])
+  }
 
-  const resetGame = useCallback(() => {
+  const resetGame = () => {
     positionGenRef.current++
     gameGenRef.current++
     chess.reset()
     setGame(newGame())
     setFen(chess.fen())
-    setLastMove(null)
     setSelectedSquare(null)
     setAnalyses({})
-    setAlternativePreview(null)
+    showLiveBoard()
     setCoaching(null)
     setGameStatus('playing')
-    setEvaluation(0)
     setHeardText('')
-    if (!muted) speech.speak('New game started.')
-  }, [chess, muted])
+    say('New game started.')
+  }
 
-  // Roll back the most recent player + engine move pair. Returns true if anything was undone.
-  const undoMovePair = useCallback(() => {
-    const lenBefore = chess.history().length
-    if (lenBefore < 2) return false
+  const moves = chess.history({ verbose: true })
+  const history = moves.map(m => m.san)
+  // Back to the player's previous turn: their move and, if it was already played, the reply.
+  const undoCount = chess.turn() === playerColor ? 2 : 1
+  const canUndo = history.length >= undoCount
+
+  const undo = () => {
     positionGenRef.current++
-    chess.undo()
-    chess.undo()
+    for (let i = 0; i < undoCount; i++) chess.undo()
+    const left = chess.history().length
     setGame(g => ({ ...g, undos: g.undos + 1 }))
     setFen(chess.fen())
-    setLastMove(null)
     setSelectedSquare(null)
-    setAnalyses(prev => {
-      const next = { ...prev }
-      delete next[lenBefore - 1]
-      delete next[lenBefore - 2]
-      return next
-    })
-    return true
-  }, [chess])
+    setAnalyses(prev => Object.fromEntries(Object.entries(prev).filter(([index]) => Number(index) < left)))
+    showLiveBoard()
+    setCoaching(null)
+    setGameStatus('playing')
+  }
 
-  const resign = useCallback(() => {
+  const resign = () => {
     positionGenRef.current++
     setGameStatus('resigned')
-    setCoaching('You resigned.')
-    if (!muted) speech.speak('You resigned.')
-  }, [muted])
+    say('You resigned.')
+  }
+  const canResign = gameStatus === 'playing' && history.length > 0
 
-  // Voice control
-  const startVoiceListening = useCallback(() => {
-    if (listeningRef.current) return
-    listeningRef.current = true
-
-    speech.startListening('en-US', (text) => {
-      setHeardText(text)
-      const moveStr = parseVoiceMove(text, chess)
-
-      if (moveStr === '__undo__') {
-        // Undo both player and engine moves
-        if (undoMovePair()) {
-          setCoaching('Took back the last move.')
-          if (!muted) speech.speak('Move taken back.')
-        }
-        return
-      }
-
-      if (moveStr === '__resign__') {
-        resign()
-        return
-      }
-
-      if (moveStr === '__new_game__') {
-        resetGame()
-        return
-      }
-
-      if (moveStr && isPlayerTurn) {
-        // Find the move object from legal moves
-        const legalMoves = chess.moves({ verbose: true })
-        const matchedMove = legalMoves.find(m => m.san === moveStr)
-        if (matchedMove) {
-          handleMove(matchedMove.from, matchedMove.to, matchedMove.promotion)
-          if (!muted && !settings.showCoaching) {
-            const desc = describeMoveSpoken(moveStr, playerColor)
-            speech.speak(desc)
-          }
-        }
-      } else if (!moveStr) {
-        setCoaching(`Didn't understand "${text}". Try saying a move like "e4" or "knight f3".`)
-      }
-    }, {
-      continuous: true,
-      interimResults: true,
-      onInterim: (text) => setHeardText(text),
-      onEnd: () => {
-        listeningRef.current = false
-        // Auto-restart if mic is still on
-        if (settings.microphone && gameStatus === 'playing') {
-          voiceRestartRef.current = setTimeout(() => {
-            startVoiceListening()
-          }, 200)
-        }
-      },
-    })
-  }, [chess, isPlayerTurn, playerColor, muted, settings.showCoaching, settings.microphone, gameStatus, handleMove, resetGame, resign, undoMovePair])
-
-  // Start/stop voice listening when microphone setting changes
-  useEffect(() => {
-    if (settings.microphone && gameStatus === 'playing') {
-      startVoiceListening()
-    } else {
-      speech.stopListening()
-      listeningRef.current = false
-      if (voiceRestartRef.current) {
-        clearTimeout(voiceRestartRef.current)
-        voiceRestartRef.current = null
-      }
+  const handleVoice = (text: string) => {
+    setHeardText(text)
+    const command = parseVoiceMove(text, chess)
+    if (command === '__undo__') {
+      if (!canUndo) return
+      undo()
+      setCoaching('Took back the last move.')
+      say('Move taken back.')
+    } else if (command === '__resign__') {
+      if (canResign) resign()
+    } else if (command === '__new_game__') {
+      resetGame()
+    } else if (!command) {
+      setCoaching(`Didn't understand "${text}". Try saying a move like "e4" or "knight f3".`)
+    } else if (isPlayerTurn) {
+      const { from, to, promotion } = chess.moves({ verbose: true }).find(m => m.san === command)!
+      handleMove(from, to, promotion)
+      if (!settings.showCoaching) say(describeMoveSpoken(command, playerColor))
     }
-    return () => {
-      if (voiceRestartRef.current) {
-        clearTimeout(voiceRestartRef.current)
-        voiceRestartRef.current = null
-      }
-    }
-  }, [settings.microphone, gameStatus, startVoiceListening])
+  }
 
-  const handleUndo = useCallback(() => {
-    if (undoMovePair()) {
-      setCoaching(null)
-      setGameStatus('playing')
-    }
-  }, [undoMovePair])
+  const isListening = useVoiceInput(settings.microphone && gameStatus === 'playing', {
+    onResult: handleVoice,
+    onInterim: setHeardText,
+    onError: (error) => {
+      updateSettings({ microphone: false })
+      setCoaching(VOICE_ERRORS[error] ?? `Voice control stopped (${error}).`)
+    },
+  })
 
   const [hintArrow, setHintArrow] = useState<{ from: Square; to: Square } | null>(null)
   const [hintLoading, setHintLoading] = useState(false)
-  const requestHint = useCallback(async () => {
-    if (!isPlayerTurn || hintLoading) return
+  const requestHint = async () => {
     setHintLoading(true)
     const gen = positionGenRef.current
     try {
       // Prefer Stockfish for stronger hints; fall back to minimax.
-      const move = sfReady
+      const move = stockfish.ready
         ? await findBestMoveSF(chess, 10)
         : findBestMove(chess, 3)
       if (move && gen === positionGenRef.current) {
@@ -332,64 +273,40 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
     } finally {
       setHintLoading(false)
     }
-  }, [chess, isPlayerTurn, hintLoading, sfReady])
+  }
 
   // Any change in board position clears the hint arrow.
   useEffect(() => { setHintArrow(null) }, [fen])
 
-  const flipBoard = useCallback(() => {
-    updateSettings({ boardFlipped: !settings.boardFlipped })
-  }, [settings.boardFlipped, updateSettings])
-
-  const history = chess.history()
   const boardFlipped = settings.boardFlipped !== (playerColor === 'b')
-  const historyKey = history.join(' ')
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- history is a new array each render; historyKey tracks its content
-  const opening = useMemo(() => findOpening(history), [historyKey])
-
-  // Review-mode helpers: compute the position after a given move index
-  const reviewFen = useMemo(() => {
-    if (reviewMoveIndex === null) return null
-    const replay = new Chess()
-    const moves = chess.history({ verbose: true })
-    for (let k = 0; k <= reviewMoveIndex && k < moves.length; k++) {
-      replay.move(moves[k])
-    }
-    return replay.fen()
-  }, [reviewMoveIndex, chess, fen])
-
-  const reviewLastMove = useMemo(() => {
-    if (reviewMoveIndex === null) return null
-    const moves = chess.history({ verbose: true })
-    const m = moves[reviewMoveIndex]
-    return m ? { from: m.from as Square, to: m.to as Square } : null
-  }, [reviewMoveIndex, chess, fen])
+  const opening = findOpening(history)
 
   const inReview = reviewMoveIndex !== null
-  const exitReview = useCallback(() => setReviewMoveIndex(null), [])
-  const prevReview = useCallback(() => {
-    setReviewMoveIndex(i => i === null ? history.length - 1 : Math.max(0, i - 1))
-  }, [history.length])
-  const nextReview = useCallback(() => {
-    setReviewMoveIndex(i => {
-      if (i === null || i >= history.length - 1) return null
-      return i + 1
-    })
-  }, [history.length])
+  const reviewMove = (index: number) => {
+    setAlternativePreview(null)
+    setReviewMoveIndex(index)
+  }
+  const stepBack = () => reviewMove(inReview ? Math.max(0, reviewMoveIndex - 1) : history.length - 1)
+  const stepForward = () => {
+    if (inReview && reviewMoveIndex < history.length - 1) reviewMove(reviewMoveIndex + 1)
+    else showLiveBoard()
+  }
 
-  // Keyboard nav: arrow keys step through review mode; Escape exits review.
-  useEffect(() => {
+  // Arrow keys step through the moves; Escape returns to the live game.
+  const handleKey = useEffectEvent((e: KeyboardEvent) => {
     if (history.length === 0) return
-    const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
-      if (e.key === 'ArrowLeft') { e.preventDefault(); prevReview() }
-      else if (e.key === 'ArrowRight') { e.preventDefault(); nextReview() }
-      else if (e.key === 'Escape' && inReview) { e.preventDefault(); exitReview() }
-    }
+    if (e.target instanceof Element && e.target.closest('input, select, textarea')) return
+    if (e.key === 'ArrowLeft') stepBack()
+    else if (e.key === 'ArrowRight') stepForward()
+    else if (e.key === 'Escape' && inReview) showLiveBoard()
+    else return
+    e.preventDefault()
+  })
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => handleKey(e)
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [history.length, inReview, prevReview, nextReview, exitReview])
+  }, [])
 
   const opponentBadge = thinking
     ? <span className="ml-auto text-xs text-[var(--muted)] animate-pulse">Thinking...</span>
@@ -404,9 +321,9 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
       )}
       {settings.microphone && (
         <div className="ml-2 flex items-center gap-1">
-          <div className={`h-2 w-2 rounded-full ${speechState.isListening ? 'bg-[var(--success)] pulse-ring' : 'bg-[var(--muted)]'}`} />
+          <div className={`h-2 w-2 rounded-full ${isListening ? 'bg-[var(--success)] pulse-ring' : 'bg-[var(--muted)]'}`} />
           <span className="text-xs text-[var(--muted)]">
-            {speechState.isListening ? 'Listening' : 'Mic on'}
+            {isListening ? 'Listening' : 'Mic on'}
           </span>
         </div>
       )}
@@ -425,19 +342,19 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
         />
 
         <div className="flex gap-1.5">
-          {settings.showEvalBar && <EvalBar evaluation={evaluation} />}
+          {settings.showEvalBar && <EvalBar evaluation={evaluation} flipped={boardFlipped} />}
           <div className="flex-1 min-w-0">
             <Board
               chess={chess}
               flipped={boardFlipped}
               playerColor={playerColor}
               onMove={handleMove}
-              lastMove={inReview ? reviewLastMove : lastMove}
+              lastMove={alternativePreview ? null : moves.at(reviewMoveIndex ?? -1)}
               selectedSquare={(inReview || alternativePreview) ? null : selectedSquare}
-              onSquareClick={(sq) => { setAlternativePreview(null); setSelectedSquare(sq) }}
-              previewFen={inReview ? reviewFen : (alternativePreview?.fen ?? null)}
-              previewArrow={alternativePreview && !inReview ? { from: alternativePreview.bestFrom, to: alternativePreview.bestTo } : null}
-              previewLabel={inReview ? `Move ${Math.floor((reviewMoveIndex ?? 0) / 2) + 1}${(reviewMoveIndex ?? 0) % 2 === 0 ? '' : '...'}` : 'Best alternative'}
+              onSquareClick={(sq) => { showLiveBoard(); setSelectedSquare(sq) }}
+              previewFen={alternativePreview ? alternativePreview.fen : inReview ? moves[reviewMoveIndex].after : null}
+              previewArrow={alternativePreview && { from: alternativePreview.bestFrom, to: alternativePreview.bestTo }}
+              previewLabel={inReview ? `Move ${Math.floor(reviewMoveIndex / 2) + 1}${reviewMoveIndex % 2 === 0 ? '' : '...'}` : undefined}
               liveArrow={!inReview && !alternativePreview ? hintArrow : null}
             />
           </div>
@@ -461,11 +378,11 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
       <div className="flex flex-col gap-1.5 lg:gap-3 flex-1 lg:min-w-[240px] min-h-0 min-w-0 overflow-y-auto">
         <GameControls
           onNewGame={resetGame}
-          onUndo={handleUndo}
-          canUndo={history.length >= 2}
-          onFlip={flipBoard}
+          onUndo={undo}
+          canUndo={canUndo}
+          onFlip={() => updateSettings({ boardFlipped: !settings.boardFlipped })}
           onResign={resign}
-          canResign={gameStatus === 'playing' && history.length > 0}
+          canResign={canResign}
           onHint={requestHint}
           canHint={isPlayerTurn}
           hintLoading={hintLoading}
@@ -497,7 +414,7 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
             analyses={analyses}
             history={history}
             playerColor={playerColor}
-            onReviewMove={(idx) => setReviewMoveIndex(idx)}
+            onReviewMove={reviewMove}
           />
         )}
 
@@ -514,20 +431,20 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
           )}
           <div className="mb-2 flex items-center justify-between">
             <div className="text-[0.6rem] font-bold uppercase tracking-[0.15em] text-[var(--muted)]">
-              {inReview ? `Reviewing move ${Math.floor((reviewMoveIndex ?? 0) / 2) + 1}${(reviewMoveIndex ?? 0) % 2 === 0 ? ' (white)' : ' (black)'}` : 'Moves'}
+              {inReview ? `Reviewing move ${Math.floor(reviewMoveIndex / 2) + 1}${reviewMoveIndex % 2 === 0 ? ' (white)' : ' (black)'}` : 'Moves'}
             </div>
             {history.length > 0 && (
               <div className="flex gap-0.5">
                 <button
                   type="button"
-                  onClick={prevReview}
+                  onClick={stepBack}
                   disabled={reviewMoveIndex === 0}
                   className="rounded-[0.25rem] border border-[var(--line)] bg-[var(--glass)] px-2 py-0.5 text-xs font-mono text-[var(--muted)] hover:text-[var(--ink)] disabled:opacity-30"
                   title="Previous move"
                 >‹</button>
                 <button
                   type="button"
-                  onClick={nextReview}
+                  onClick={stepForward}
                   disabled={!inReview}
                   className="rounded-[0.25rem] border border-[var(--line)] bg-[var(--glass)] px-2 py-0.5 text-xs font-mono text-[var(--muted)] hover:text-[var(--ink)] disabled:opacity-30"
                   title="Next move"
@@ -535,7 +452,7 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
                 {inReview && (
                   <button
                     type="button"
-                    onClick={exitReview}
+                    onClick={showLiveBoard}
                     className="rounded-[0.25rem] border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-2 py-0.5 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent)]/20"
                     title="Exit review, return to live game"
                   >Live</button>
@@ -548,14 +465,16 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
             analyses={analyses}
             activeAlternative={alternativePreview?.moveIndex ?? null}
             activeReviewMove={reviewMoveIndex}
-            onJumpToMove={(idx) => { setAlternativePreview(null); setReviewMoveIndex(idx) }}
+            onJumpToMove={reviewMove}
             onShowAlternative={(moveIndex, analysis) => {
               if (alternativePreview?.moveIndex === moveIndex) {
                 setAlternativePreview(null)
                 return
               }
-              const preview = previewBestMove(chess.history({ verbose: true })[moveIndex].before, analysis)
-              if (preview) setAlternativePreview({ moveIndex, ...preview })
+              const preview = previewBestMove(moves[moveIndex].before, analysis)
+              if (!preview) return
+              setReviewMoveIndex(null)
+              setAlternativePreview({ moveIndex, ...preview })
             }}
           />
         </div>

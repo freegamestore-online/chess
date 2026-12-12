@@ -1,123 +1,103 @@
-import { Chess, type Square } from 'chess.js'
-import type { MoveAnalysis } from '../types.ts'
-import { evaluateMove, evaluateMoveSF, shouldUseStockfish } from './engine.ts'
-import type { Difficulty } from '../types.ts'
+import { Chess, type Move, type Square } from 'chess.js'
+import type { Difficulty, MoveAnalysis, PlayerColor } from '../types.ts'
+import { compareMove, compareMoveSF, isMateScore, isStockfishLevel } from './engine.ts'
+import { MATE, stockfish } from './stockfish.ts'
 
 const PIECE_POINTS: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9 }
 const PIECE_NAMES: Record<string, string> = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' }
 
 // "Solid move" gets boring fast — vary the praise based on detectable move features.
-function goodMoveText(_chess: Chess, moveSan: string, moveObj: { from: string; to: string; piece: string; captured?: string } | undefined): string {
-  if (!moveObj) return "Solid move."
+function goodMoveText(move: Move): string {
   const center = new Set(['d4', 'd5', 'e4', 'e5'])
   const extendedCenter = new Set(['c3', 'c4', 'c5', 'c6', 'd3', 'd6', 'e3', 'e6', 'f3', 'f4', 'f5', 'f6'])
 
-  if (moveObj.captured) {
-    const pts = PIECE_POINTS[moveObj.captured] ?? 0
-    const name = PIECE_NAMES[moveObj.captured] ?? 'piece'
+  if (move.captured) {
+    const pts = PIECE_POINTS[move.captured] ?? 0
+    const name = PIECE_NAMES[move.captured] ?? 'piece'
     return `Captures a ${name} (${pts} point${pts === 1 ? '' : 's'}).`
   }
-  if (moveSan === 'O-O') return 'Castles kingside — king safety secured.'
-  if (moveSan === 'O-O-O') return 'Castles queenside — king safety secured.'
+  if (move.isKingsideCastle()) return 'Castles kingside — king safety secured.'
+  if (move.isQueensideCastle()) return 'Castles queenside — king safety secured.'
 
   // Development: minor piece moves off its home rank
-  const fromRank = parseInt(moveObj.from[1])
-  const isDevelopment = (moveObj.piece === 'n' || moveObj.piece === 'b') && (fromRank === 1 || fromRank === 8)
+  const fromRank = parseInt(move.from[1])
+  const isDevelopment = (move.piece === 'n' || move.piece === 'b') && (fromRank === 1 || fromRank === 8)
   if (isDevelopment) {
-    const name = PIECE_NAMES[moveObj.piece]
+    const name = PIECE_NAMES[move.piece]
     return `Develops the ${name}.`
   }
 
-  if (center.has(moveObj.to)) return 'Stakes a claim in the center.'
-  if (extendedCenter.has(moveObj.to)) return 'Improves central control.'
+  if (center.has(move.to)) return 'Stakes a claim in the center.'
+  if (extendedCenter.has(move.to)) return 'Improves central control.'
 
   return 'Solid move.'
 }
 
-// Brilliant criteria: best move AND a real sacrifice (piece can be captured for less material)
-// AND the position is winning. Otherwise just "best move".
-function isBrilliantSacrifice(chessBefore: Chess, moveSan: string, evalAfterFromMover: number): boolean {
+// Brilliant criteria: best move AND a real sacrifice (the piece can be captured for less material
+// than it took) AND the position is winning. Otherwise just "best move".
+function isBrilliantSacrifice(move: Move, evalAfterFromMover: number): boolean {
   if (evalAfterFromMover < 200) return false  // not winning enough to call brilliant
-  const clone = new Chess(chessBefore.fen())
-  const m = clone.move(moveSan)
-  if (!m) return false
-  // Did the moving piece land on a square attacked by the opponent?
-  // chess.js doesn't expose isAttacked directly — heuristically check if any opponent move targets it.
-  const opponentMoves = clone.moves({ verbose: true })
-  const attacked = opponentMoves.some(om => om.to === m.to)
-  if (!attacked) return false
-  // Is there a cheaper attacker than the moved piece?
-  const movedValue = PIECE_POINTS[m.piece] ?? 99
-  for (const om of opponentMoves) {
-    if (om.to !== m.to) continue
-    const attackerValue = PIECE_POINTS[om.piece] ?? 99
-    if (attackerValue < movedValue) return true
-  }
-  return false
+  const points = (piece: string | undefined) => (piece ? PIECE_POINTS[piece] ?? 99 : 0)
+  const movedValue = points(move.piece)
+  return movedValue > points(move.captured)
+    && new Chess(move.after).moves({ verbose: true }).some(reply => reply.to === move.to && points(reply.piece) < movedValue)
 }
 
-export async function analyzePlayerMove(chess: Chess, moveSan: string, playerColor: 'w' | 'b', difficulty: Difficulty = 2): Promise<MoveAnalysis> {
-  const useSF = shouldUseStockfish(difficulty)
-  const result = useSF
-    ? await evaluateMoveSF(chess, moveSan)
-    : evaluateMove(chess, moveSan)
-  const { evalAfter, bestMove, bestEval } = result
-  const punishment: string | null = useSF ? (result as { punishment: string | null }).punishment : null
+// Centipawns given up by a move. Beyond 10 pawns a position is simply won or lost, so missing
+// a mate there is not a loss.
+function centipawnLoss(bestEval: number, evaluation: number, playerColor: PlayerColor): number {
+  const clamp = (score: number) => Math.max(-1000, Math.min(1000, score))
+  return Math.max(0, (clamp(bestEval) - clamp(evaluation)) * (playerColor === 'w' ? 1 : -1))
+}
 
-  // Calculate evaluation swing from the player's perspective
+export async function analyzePlayerMove(chess: Chess, moveSan: string, playerColor: PlayerColor, difficulty: Difficulty): Promise<MoveAnalysis> {
+  const { evalAfter, bestMove, bestEval, punishment } = isStockfishLevel(difficulty) && await stockfish.init()
+    ? await compareMoveSF(chess, moveSan)
+    : compareMove(chess, moveSan)
+
+  const move = new Chess(chess.fen()).move(moveSan)
   const sign = playerColor === 'w' ? 1 : -1
-  const moveEval = evalAfter * sign
-  const bestMoveEval = bestEval * sign
-  const diff = bestMoveEval - moveEval  // how much worse is this move vs best
-
-  const moveObj = chess.moves({ verbose: true }).find(m => m.san === moveSan)
+  const loss = centipawnLoss(bestEval, evalAfter, playerColor)
+  const missedMate = bestEval * sign >= MATE - 3 && !isMateScore(evalAfter)  // only a short one is worth a note
 
   let category: MoveAnalysis['category']
   let explanation: string
 
-  if (diff <= 0) {
+  if (missedMate && loss < 180) {
+    category = 'inaccuracy'
+    explanation = `Still winning, but ${bestMove} forces checkmate.`
+  } else if (loss === 0) {
     // Best move. Is it actually brilliant (sacrifice + winning), or just the right move?
-    if (isBrilliantSacrifice(chess, moveSan, moveEval)) {
+    if (isBrilliantSacrifice(move, evalAfter * sign)) {
       category = 'brilliant'
       explanation = 'Brilliant! A sacrifice that wins.'
     } else {
       category = 'good'
-      explanation = goodMoveText(chess, moveSan, moveObj)
+      explanation = goodMoveText(move)
     }
-  } else if (diff < 30) {
+  } else if (loss < 30) {
     category = 'great'
     explanation = 'Great move. Very close to the engine\'s pick.'
-  } else if (diff < 80) {
+  } else if (loss < 80) {
     category = 'good'
-    explanation = goodMoveText(chess, moveSan, moveObj)
-  } else if (diff < 180) {
+    explanation = goodMoveText(move)
+  } else if (loss < 180) {
     category = 'inaccuracy'
-    explanation = bestMove
-      ? `An inaccuracy. ${bestMove} was a bit stronger.`
-      : 'A small inaccuracy.'
-  } else if (diff < 400) {
+    explanation = `An inaccuracy. ${bestMove} was a bit stronger.`
+  } else if (loss < 400) {
     category = 'mistake'
-    const pawns = Math.round(diff / 100)
-    const base = bestMove
-      ? `Mistake. ${bestMove} was better — this drops about ${pawns} pawn${pawns === 1 ? '' : 's'}.`
-      : `Mistake. This drops about ${pawns} pawn${pawns === 1 ? '' : 's'}.`
-    explanation = punishment ? `${base} Opponent's best reply: ${punishment}.` : base
+    explanation = `Mistake. ${bestMove} was better — this drops about ${Math.round(loss / 100)} pawns.`
+    if (punishment) explanation += ` Opponent's best reply: ${punishment}.`
   } else {
     category = 'blunder'
-    const base = bestMove
-      ? `Blunder! ${bestMove} was the right move.`
-      : 'Serious blunder.'
-    explanation = punishment ? `${base} Opponent now plays ${punishment} for a winning advantage.` : base
+    explanation = `Blunder! ${bestMove} was the right move.`
+    if (punishment) explanation += ` Opponent now plays ${punishment} for a winning advantage.`
   }
 
-  // Override with checkmate
-  const clone = new Chess(chess.fen())
-  clone.move(moveSan)
-
-  if (clone.isCheckmate()) {
+  if (move.san.endsWith('#')) {
     category = 'brilliant'
     explanation = 'Checkmate! Beautiful finish.'
-  } else if (clone.isCheck() && (category === 'good' || category === 'great')) {
+  } else if (move.san.endsWith('+') && (category === 'good' || category === 'great')) {
     explanation += ' Check.'
   }
 
@@ -132,17 +112,16 @@ export async function analyzePlayerMove(chess: Chess, moveSan: string, playerCol
 }
 
 // Centipawns given up by each analysed move of the player, keyed by move index.
-export function moveLosses(analyses: Record<number, MoveAnalysis>, playerColor: 'w' | 'b'): { index: number; loss: number }[] {
-  const sign = playerColor === 'w' ? 1 : -1
+export function moveLosses(analyses: Record<number, MoveAnalysis>, playerColor: PlayerColor): { index: number; loss: number }[] {
   return Object.entries(analyses).map(([index, a]) => ({
     index: Number(index),
-    loss: Math.max(0, (a.bestEval - a.evaluation) * sign),
+    loss: centipawnLoss(a.bestEval, a.evaluation, playerColor),
   }))
 }
 
 // "Accuracy" as a 0-100 score using a simplified Lichess-style formula:
 // 100 - average centipawn loss capped at 1000. Null when no move was analysed.
-export function computeAccuracy(analyses: Record<number, MoveAnalysis>, playerColor: 'w' | 'b'): number | null {
+export function computeAccuracy(analyses: Record<number, MoveAnalysis>, playerColor: PlayerColor): number | null {
   const losses = moveLosses(analyses, playerColor)
   if (losses.length === 0) return null
   const avg = losses.reduce((sum, l) => sum + l.loss, 0) / losses.length
@@ -161,40 +140,29 @@ export function previewBestMove(before: string, analysis: MoveAnalysis): BestMov
   return best ? { fen: best.after, bestFrom: best.from, bestTo: best.to } : null
 }
 
-export function getPositionAdvice(chess: Chess, playerColor: 'w' | 'b'): string {
-  if (chess.isCheckmate()) return playerColor === chess.turn() ? "You've been checkmated!" : "Checkmate! You win!"
-  if (chess.isDraw()) return "The game is a draw."
-  if (chess.isStalemate()) return "Stalemate - it's a draw."
-  if (chess.isCheck()) {
-    return chess.turn() === playerColor ? "You're in check! You must get out of check." : "Check!"
-  }
+// One tip for the player, whose turn it is.
+export function getPositionAdvice(chess: Chess): string {
+  if (chess.isCheck()) return "You're in check! You must get out of check."
 
   const moves = chess.moves({ verbose: true })
-  const captures = moves.filter(m => m.captured)
-  const checks = moves.filter(m => m.san.includes('+'))
-
-  if (chess.turn() === playerColor) {
-    const hints: string[] = []
-    if (checks.length > 0) hints.push("You have a check available.")
-    if (captures.length > 0) hints.push(`You can capture ${captures.length} piece${captures.length > 1 ? 's' : ''}.`)
-    if (moves.length < 10) hints.push("Your pieces are restricted. Try to create more space.")
-    if (hints.length === 0) hints.push("Look for ways to improve your piece positions.")
-    return hints[0]
-  }
-
-  return ""
+  const captures = moves.filter(m => m.captured).length
+  if (moves.some(m => m.san.endsWith('+'))) return 'You have a check available.'
+  if (captures > 0) return `You can capture ${captures} piece${captures > 1 ? 's' : ''}.`
+  if (moves.length < 10) return 'Your pieces are restricted. Try to create more space.'
+  return 'Look for ways to improve your piece positions.'
 }
 
-export function describeMoveSpoken(san: string, color: 'w' | 'b'): string {
+export function describeMoveSpoken(san: string, color: PlayerColor): string {
   const who = color === 'w' ? 'White' : 'Black'
-
-  if (san === 'O-O') return `${who} castles kingside.`
-  if (san === 'O-O-O') return `${who} castles queenside.`
-
-  let desc = who + ' '
 
   // Remove check/checkmate indicators for parsing
   const clean = san.replace(/[+#]/g, '')
+  const suffix = san.includes('#') ? '. Checkmate!' : san.includes('+') ? '. Check!' : '.'
+
+  if (clean === 'O-O') return `${who} castles kingside${suffix}`
+  if (clean === 'O-O-O') return `${who} castles queenside${suffix}`
+
+  let desc = who + ' '
 
   const pieceNames: Record<string, string> = {
     K: 'king', Q: 'queen', R: 'rook', B: 'bishop', N: 'knight',
@@ -224,13 +192,8 @@ export function describeMoveSpoken(san: string, color: 'w' | 'b'): string {
   }
 
   if (san.includes('=')) {
-    const promo = san.split('=')[1]?.replace(/[+#]/, '')
-    if (promo && pieceNames[promo]) {
-      desc += `, promotes to ${pieceNames[promo]}`
-    }
+    desc += `, promotes to ${pieceNames[clean.split('=')[1]]}`
   }
 
-  if (san.includes('#')) return desc + '. Checkmate!'
-  if (san.includes('+')) return desc + '. Check!'
-  return desc + '.'
+  return desc + suffix
 }

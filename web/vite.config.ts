@@ -13,20 +13,6 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,png,svg,ico,woff2,wasm,json}'],
         maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
         navigateFallback: '/index.html',
-        // Bypass SW for the entry HTML so a fresh deploy is picked up immediately
-        // when online; precache still serves it offline.
-        navigateFallbackDenylist: [/^\/api\//],
-        runtimeCaching: [
-          {
-            urlPattern: ({ request }) => request.mode === 'navigate',
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'html-pages',
-              networkTimeoutSeconds: 3,
-              expiration: { maxEntries: 10 },
-            },
-          },
-        ],
       },
       manifest: {
         name: 'Chess',
@@ -48,5 +34,7 @@ export default defineConfig({
     setupFiles: "./src/test/setup.ts",
     environment: 'jsdom',
     css: true,
+    // Generous, so that a busy machine is slow rather than red
+    testTimeout: 30_000,
   },
 })

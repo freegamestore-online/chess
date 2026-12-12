@@ -23,10 +23,7 @@ const MODE_TO_PATH: Record<Mode, string> = {
   preferences: '/preferences',
 }
 
-function parseRoute(): { mode: Mode } {
-  const path = window.location.pathname
-  return { mode: PATH_TO_MODE[path] ?? 'play' }
-}
+const currentMode = (): Mode => PATH_TO_MODE[window.location.pathname] ?? 'play'
 
 function RulesPanel() {
   const section = { marginTop: '0.75rem', fontWeight: 700 }
@@ -45,7 +42,7 @@ function RulesPanel() {
         <li>Choose your color (White or Black) and difficulty (1 = Beginner, 10 = Stockfish Max)</li>
         <li>Undo takes back your move and the engine's reply</li>
         <li>Eval bar on the left shows position advantage</li>
-        <li>Click any move in the move list to see the engine's recommended alternative</li>
+        <li>Tap a move in the list to go back to it, or a coaching note to see the engine's choice</li>
       </ul>
 
       <h4 style={section}>Puzzles</h4>
@@ -96,8 +93,7 @@ function ModeButton({ label, icon: Icon, active, onClick }: { label: string; ico
 }
 
 export default function App() {
-  const initial = parseRoute()
-  const [mode, setMode] = useState<Mode>(initial.mode)
+  const [mode, setMode] = useState(currentMode)
   // Puzzle to open when the player retries one from the history
   const [retryPuzzleId, setRetryPuzzleId] = useState<string>()
   const { settings, updateSettings } = useSettings()
@@ -114,10 +110,7 @@ export default function App() {
   }
 
   useEffect(() => {
-    const onPop = () => {
-      const r = parseRoute()
-      setMode(r.mode)
-    }
+    const onPop = () => setMode(currentMode())
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])

@@ -85,5 +85,5 @@ export function loadSettings(): Settings {
 }
 
 export function saveSettings(settings: Settings) {
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...settings, version: VERSION }))
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...settings, version: VERSION })) } catch { /* ignore */ }
 }

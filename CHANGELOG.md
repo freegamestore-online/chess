@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Bug sweep: built-in engine and coaching on levels 1-2, undo while the engine thinks, move review, voice control, accuracy after a missed mate
 - Save every game and puzzle attempt on the device: history, replay, stats, export and import
 - Settings for text size, board and piece colours, and board markings; fonts bundled for offline use
 - Puzzle difficulty and theme filters, 10,000 puzzles

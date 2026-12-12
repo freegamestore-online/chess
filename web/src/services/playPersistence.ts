@@ -1,4 +1,4 @@
-import { Chess, type Square } from 'chess.js'
+import { Chess } from 'chess.js'
 import type { MoveAnalysis, GameStatus } from '../types.ts'
 import type { GameRecord } from './history.ts'
 
@@ -29,7 +29,6 @@ export interface SavedGame {
 export interface InitialPlayState {
   chess: Chess
   fen: string
-  lastMove: { from: Square; to: Square } | null
   analyses: Record<number, MoveAnalysis>
   gameStatus: GameStatus
   game: CurrentGame
@@ -57,13 +56,10 @@ export function computeInitialPlayState(playerColor: 'w' | 'b'): InitialPlayStat
   if (saved && saved.playerColor === playerColor && saved.pgn.trim().length > 0) {
     try {
       c.loadPgn(saved.pgn)
-      const moves = c.history({ verbose: true })
-      const last = moves[moves.length - 1]
       const analyses = saved.analyses ?? {}
       return {
         chess: c,
         fen: c.fen(),
-        lastMove: last ? { from: last.from as Square, to: last.to as Square } : null,
         analyses,
         gameStatus: saved.gameStatus ?? 'playing',
         game: saved.game ?? { ...newGame(), startedAt: saved.savedAt },
@@ -73,7 +69,7 @@ export function computeInitialPlayState(playerColor: 'w' | 'b'): InitialPlayStat
       // Corrupt PGN — fall through to a fresh game
     }
   }
-  return { chess: c, fen: c.fen(), lastMove: null, analyses: {}, gameStatus: 'playing', game: newGame(), record: null }
+  return { chess: c, fen: c.fen(), analyses: {}, gameStatus: 'playing', game: newGame(), record: null }
 }
 
 export function persistPlayState(args: {

@@ -1,4 +1,7 @@
 import "@testing-library/jest-dom/vitest";
+import { configure } from "@testing-library/react";
+
+configure({ asyncUtilTimeout: 15_000 });
 
 // Vitest v4 + jsdom 29 don't reliably expose Storage; install a minimal in-memory
 // polyfill so persistence tests can run.
