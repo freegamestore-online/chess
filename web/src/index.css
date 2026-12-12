@@ -38,6 +38,7 @@
 :root {
   color-scheme: light;
   --paper: #ffffff;
+  --bg: var(--paper); /* unused here, but required by the platform's compliance check */
   --ink: #111111;
   --muted: #666666;
   --line: rgba(0, 0, 0, 0.08);
@@ -68,6 +69,7 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
   --paper: #000000;
+  --bg: var(--paper);
   --ink: #f0f0f0;
   --muted: #888888;
   --line: rgba(255, 255, 255, 0.08);

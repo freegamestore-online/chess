@@ -36,7 +36,8 @@ describe("FreeGameStore compliance", () => {
   describe("index.css", () => {
     const css = read("src/index.css");
 
-    it("has brand CSS variables (--paper, --ink, --accent)", () => {
+    it("has brand CSS variables (--paper, --bg, --ink, --accent)", () => {
+      expect(css).toContain("--bg:");
       expect(css).toContain("--paper");
       expect(css).toContain("--ink");
       expect(css).toContain("--accent");
