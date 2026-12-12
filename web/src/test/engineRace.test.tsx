@@ -21,8 +21,6 @@ vi.mock('../services/engine.ts', async (importOriginal) => {
   }
 })
 
-// jsdom has no scrollIntoView (MoveList auto-scrolls)
-Element.prototype.scrollIntoView = () => {}
 
 afterEach(() => {
   cleanup()

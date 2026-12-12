@@ -80,14 +80,14 @@ function ModeButton({ label, icon: Icon, active, onClick }: { label: string; ico
   return (
     <button
       aria-label={label}
-      className={`flex items-center gap-1 rounded-lg px-3 py-2 min-h-[2.75rem] min-w-[2.5rem] sm:min-w-[2.75rem] text-xs font-bold transition ${
-        active
-          ? 'bg-[var(--ink)] text-[var(--paper)]'
-          : 'text-[var(--muted)] hover:text-[var(--ink)]'
-      }`}
+      aria-pressed={active}
+      className="flex items-center justify-center min-h-[2.75rem] min-w-[2.5rem] sm:min-w-[2.75rem]"
       onClick={onClick}
     >
-      <Icon className="h-4 w-4" strokeWidth={1.7} />
+      {/* The button is taller than the bar, for an easy tap; the highlight fits inside it. */}
+      <span className={`rounded-lg p-1 ${active ? 'bg-[var(--ink)] text-[var(--paper)]' : 'text-[var(--muted)] hover:text-[var(--ink)]'}`}>
+        <Icon className="h-4 w-4" strokeWidth={1.7} />
+      </span>
     </button>
   )
 }

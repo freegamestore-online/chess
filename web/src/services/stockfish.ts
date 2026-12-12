@@ -9,6 +9,8 @@ export const MATE = 99999
 
 const MAX_SKILL = 20
 const LOAD_TIMEOUT_MS = 10_000
+// Most searches reach their depth well before this; Firefox can be ten times slower than Chrome.
+const MAX_SEARCH_MS = 3000
 
 class StockfishService {
   private worker: Worker | null = null
@@ -74,7 +76,7 @@ class StockfishService {
     if (!this.worker) return Promise.resolve([])
     return new Promise((resolve) => {
       this.queue.push({
-        commands: [`setoption name Skill Level value ${skill}`, ...setup, `position fen ${fen}`, `go depth ${depth}`],
+        commands: [`setoption name Skill Level value ${skill}`, ...setup, `position fen ${fen}`, `go depth ${depth} movetime ${MAX_SEARCH_MS}`],
         lines: [],
         resolve,
       })

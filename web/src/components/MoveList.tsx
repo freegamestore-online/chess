@@ -47,12 +47,14 @@ const CATEGORY_LABELS: Record<MoveAnalysis['category'], string> = {
 }
 
 export function MoveList({ history, analyses, onShowAlternative, activeAlternative, onJumpToMove, activeReviewMove }: MoveListProps) {
-  const bottomRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
 
-  // Follow the game as it is played, but don't scroll away from a move under review.
+  // Follow the game as it is played, but don't scroll away from a move under review. Only the list
+  // itself may scroll: scrollIntoView would also move the buttons above it out of sight.
   const reviewing = activeReviewMove !== null
   useEffect(() => {
-    if (!reviewing) bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    const list = listRef.current
+    if (!reviewing && list) list.scrollTop = list.scrollHeight
   }, [history.length, reviewing])
 
   if (history.length === 0) {
@@ -90,9 +92,8 @@ export function MoveList({ history, analyses, onShowAlternative, activeAlternati
   }
 
   return (
-    <div className="space-y-0.5 overflow-y-auto lg:max-h-[calc(100dvh-24rem)]">
+    <div ref={listRef} className="space-y-0.5 overflow-y-auto lg:max-h-[calc(100dvh-24rem)]">
       {entries}
-      <div ref={bottomRef} />
     </div>
   )
 }

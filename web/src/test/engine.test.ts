@@ -1,7 +1,8 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { Chess } from 'chess.js'
 import { analyzePlayerMove, computeAccuracy } from '../services/analysis.ts'
-import { evaluatePosition, findBestMove } from '../services/engine.ts'
+import { evaluatePosition, evaluatePositionSF, findBestMove } from '../services/engine.ts'
+import { stockfish } from '../services/stockfish.ts'
 import type { MoveAnalysis } from '../types.ts'
 
 const position = (fen: string) => evaluatePosition(new Chess(fen))
@@ -24,6 +25,15 @@ it('the built-in engine takes the quickest mate', () => {
   const chess = new Chess('6k1/8/6K1/8/8/8/1R6/R7 w - - 0 1')
   chess.move(findBestMove(chess, 4)!)
   expect(chess.isCheckmate()).toBe(true)
+})
+
+it('does not ask Stockfish about a finished game', async () => {
+  const search = vi.spyOn(stockfish, 'evaluate')
+  const mated = new Chess('rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3')
+  const stalemate = new Chess('7k/5Q2/6K1/8/8/8/8/8 b - - 0 1')
+  expect(await evaluatePositionSF(mated)).toBe(-99999)
+  expect(await evaluatePositionSF(stalemate)).toBe(0)
+  expect(search).not.toHaveBeenCalled()
 })
 
 describe('move analysis on levels 1-2', () => {

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix the engine never moving again after a checkmate on level 3+, dragging pieces on touch screens, and game buttons scrolling away on phones; cap thinking at 3 seconds
 - Bug sweep: built-in engine and coaching on levels 1-2, undo while the engine thinks, move review, voice control, accuracy after a missed mate
 - Save every game and puzzle attempt on the device: history, replay, stats, export and import
 - Settings for text size, board and piece colours, and board markings; fonts bundled for offline use

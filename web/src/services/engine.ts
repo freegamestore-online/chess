@@ -271,6 +271,8 @@ export async function findBestMoveSF(chess: Chess, difficulty: StockfishLevel): 
 }
 
 async function analyzeSF(chess: Chess): Promise<{ score: number; bestMove: string | null }> {
+  // Stockfish never sends "bestmove" for a finished game, which would block all later searches.
+  if (chess.isGameOver()) return { score: evaluatePosition(chess), bestMove: null }
   // Stockfish scores from the side to move. Read it now: the board may change during the search.
   const sign = chess.turn() === 'w' ? 1 : -1
   const { score, bestMove } = await stockfish.evaluate(chess.fen(), ANALYSIS_DEPTH)

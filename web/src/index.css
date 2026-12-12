@@ -103,6 +103,11 @@
   display: none;
 }
 
+/* Otherwise the browser takes dragging a piece on a touch screen as scrolling, and cancels it. */
+.chess-board {
+  touch-action: none;
+}
+
 /* SVG user units: the 800-unit board does not scale with rem. */
 .board-coordinate {
   font-size: calc(22px * var(--text-scale));

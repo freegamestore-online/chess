@@ -29,7 +29,6 @@ vi.mock('../components/Board.tsx', () => ({
     </>
   ),
 }))
-Element.prototype.scrollIntoView = () => {}
 
 const analysis: MoveAnalysis = { move: 'e4', evaluation: 10, bestMove: null, bestEval: 10, category: 'good', explanation: 'ok' }
 

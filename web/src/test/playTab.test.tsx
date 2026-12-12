@@ -25,7 +25,6 @@ vi.mock('../services/engine.ts', async (importOriginal) => ({
   ...await importOriginal<typeof import('../services/engine.ts')>(),
   findBestMove: (chess: Chess) => chess.moves({ verbose: true })[0],
 }))
-Element.prototype.scrollIntoView = () => {}
 
 function Game({ initial }: { initial: Partial<Settings> }) {
   const [settings, setSettings] = useState<Settings>({ ...loadSettings(), difficulty: 1, showCoaching: false, ...initial })
