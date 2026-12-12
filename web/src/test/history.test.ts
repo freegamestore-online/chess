@@ -8,7 +8,7 @@ import {
 const game = (patch: Partial<GameRecord> = {}): GameRecord => ({
   id: 'g1', startedAt: 1, updatedAt: 1, endedAt: null, playerColor: 'w', difficulty: 2,
   status: 'playing', result: 'unfinished', moves: ['e4'], analyses: {}, opening: null,
-  undos: 0, hints: 0, ...patch,
+  undos: 0, hints: 0, playedMs: 0, ...patch,
 })
 const attempt = (patch: Partial<PuzzleAttempt> = {}): PuzzleAttempt => ({
   id: 'a1', puzzleId: 'p1', rating: 1000, themes: ['fork'], startedAt: 1, updatedAt: 1,

@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react'
 import { GameShell, GameTopbar, GameAuth } from '@freegamestore/games'
-import { Puzzle as PuzzleIcon, Settings2 } from 'lucide-react'
+import { History as HistoryIcon, Puzzle as PuzzleIcon, Settings2, type LucideIcon } from 'lucide-react'
 import { useApplySettings, useSettings } from './hooks.ts'
+import { HistoryTab } from './components/HistoryTab.tsx'
 import { PlayTab } from './components/PlayTab.tsx'
 import { PreferencesTab } from './components/PreferencesTab.tsx'
 import { PuzzleTab } from './components/PuzzleTab.tsx'
@@ -11,12 +12,14 @@ const PATH_TO_MODE: Record<string, Mode> = {
   '/': 'play',
   '/play': 'play',
   '/puzzles': 'puzzles',
+  '/history': 'history',
   '/preferences': 'preferences',
 }
 
 const MODE_TO_PATH: Record<Mode, string> = {
   play: '/',
   puzzles: '/puzzles',
+  history: '/history',
   preferences: '/preferences',
 }
 
@@ -60,6 +63,12 @@ function RulesPanel() {
         <li>"Undo", "new game", or "resign" also work</li>
       </ul>
 
+      <h4 style={section}>History</h4>
+      <ul style={list}>
+        <li>Every game and puzzle attempt is saved, on this device only</li>
+        <li>Open History to replay games, see your stats, and export a file to keep a copy</li>
+      </ul>
+
       <h4 style={section}>Online multiplayer?</h4>
       <p style={{ margin: '0.25rem 0 0 0' }}>
         Coming to <a href="https://progamestore.online" target="_blank" rel="noopener">ProGameStore</a>.
@@ -70,9 +79,27 @@ function RulesPanel() {
   )
 }
 
+function ModeButton({ label, icon: Icon, active, onClick }: { label: string; icon: LucideIcon; active: boolean; onClick: () => void }) {
+  return (
+    <button
+      aria-label={label}
+      className={`flex items-center gap-1 rounded-lg px-3 py-2 min-h-[2.75rem] min-w-[2.5rem] sm:min-w-[2.75rem] text-xs font-bold transition ${
+        active
+          ? 'bg-[var(--ink)] text-[var(--paper)]'
+          : 'text-[var(--muted)] hover:text-[var(--ink)]'
+      }`}
+      onClick={onClick}
+    >
+      <Icon className="h-4 w-4" strokeWidth={1.7} />
+    </button>
+  )
+}
+
 export default function App() {
   const initial = parseRoute()
   const [mode, setMode] = useState<Mode>(initial.mode)
+  // Puzzle to open when the player retries one from the history
+  const [, setRetryPuzzleId] = useState<string>()
   const { settings, updateSettings } = useSettings()
   useApplySettings(settings)
 
@@ -80,6 +107,11 @@ export default function App() {
     setMode(m)
     window.history.pushState(null, '', MODE_TO_PATH[m])
   }, [])
+
+  const toggle = (m: Mode) => {
+    setRetryPuzzleId(undefined)
+    navigate(mode === m ? 'play' : m)
+  }
 
   useEffect(() => {
     const onPop = () => {
@@ -98,28 +130,9 @@ export default function App() {
           rules={<RulesPanel />}
           actions={
             <>
-              <button
-                aria-label="Puzzles"
-                className={`flex items-center gap-1 rounded-lg px-3 py-2 min-h-[2.75rem] min-w-[2.75rem] text-xs font-bold transition ${
-                  mode === 'puzzles'
-                    ? 'bg-[var(--ink)] text-[var(--paper)]'
-                    : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                }`}
-                onClick={() => navigate(mode === 'puzzles' ? 'play' : 'puzzles')}
-              >
-                <PuzzleIcon className="h-4 w-4" strokeWidth={1.7} />
-              </button>
-              <button
-                aria-label="Preferences"
-                className={`flex items-center gap-1 rounded-lg px-3 py-2 min-h-[2.75rem] min-w-[2.75rem] text-xs font-bold transition ${
-                  mode === 'preferences'
-                    ? 'bg-[var(--ink)] text-[var(--paper)]'
-                    : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                }`}
-                onClick={() => navigate(mode === 'preferences' ? 'play' : 'preferences')}
-              >
-                <Settings2 className="h-4 w-4" strokeWidth={1.7} />
-              </button>
+              <ModeButton label="Puzzles" icon={PuzzleIcon} active={mode === 'puzzles'} onClick={() => toggle('puzzles')} />
+              <ModeButton label="History" icon={HistoryIcon} active={mode === 'history'} onClick={() => toggle('history')} />
+              <ModeButton label="Preferences" icon={Settings2} active={mode === 'preferences'} onClick={() => toggle('preferences')} />
               <GameAuth />
             </>
           }
@@ -134,8 +147,11 @@ export default function App() {
             onFlip={() => updateSettings({ boardFlipped: !settings.boardFlipped })}
           />
         )}
+        {mode === 'history' && (
+          <HistoryTab onRetryPuzzle={id => { setRetryPuzzleId(id); navigate('puzzles') }} />
+        )}
         {mode === 'preferences' && (
-          <section className="rounded-[1.25rem] bg-[var(--panel-quiet)] p-3 sm:p-4 lg:rounded-[1.5rem] lg:p-5">
+          <section className="h-full overflow-y-auto rounded-[1.25rem] bg-[var(--panel-quiet)] p-3 sm:p-4 lg:rounded-[1.5rem] lg:p-5">
             <PreferencesTab settings={settings} updateSettings={updateSettings} />
           </section>
         )}

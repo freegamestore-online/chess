@@ -4,6 +4,7 @@ import {
   SAVE_KEY,
   loadSavedGame,
   computeInitialPlayState,
+  newGame,
   persistPlayState,
 } from '../services/playPersistence.ts'
 import type { MoveAnalysis } from '../types.ts'
@@ -38,7 +39,7 @@ describe('playPersistence', () => {
       } as MoveAnalysis,
     }
 
-    persistPlayState({ chess, analyses, gameStatus: 'playing', playerColor: 'w' })
+    persistPlayState({ chess, analyses, gameStatus: 'playing', playerColor: 'w', game: newGame(), record: null })
 
     const init = computeInitialPlayState('w')
     expect(init.chess.history()).toEqual(['e4', 'e5', 'Nf3'])
@@ -50,7 +51,7 @@ describe('playPersistence', () => {
   it('ignores saves for a different player color', () => {
     const chess = new Chess()
     chess.move('e4')
-    persistPlayState({ chess, analyses: {}, gameStatus: 'playing', playerColor: 'w' })
+    persistPlayState({ chess, analyses: {}, gameStatus: 'playing', playerColor: 'w', game: newGame(), record: null })
 
     const init = computeInitialPlayState('b')
     expect(init.chess.history()).toEqual([])
@@ -59,7 +60,7 @@ describe('playPersistence', () => {
   it('clears storage when game has no moves and is still playing', () => {
     localStorage.setItem(SAVE_KEY, 'leftover')
     const chess = new Chess()
-    persistPlayState({ chess, analyses: {}, gameStatus: 'playing', playerColor: 'w' })
+    persistPlayState({ chess, analyses: {}, gameStatus: 'playing', playerColor: 'w', game: newGame(), record: null })
     expect(localStorage.getItem(SAVE_KEY)).toBeNull()
   })
 
@@ -71,7 +72,7 @@ describe('playPersistence', () => {
     chess.move('Qh4#')
     expect(chess.isCheckmate()).toBe(true)
 
-    persistPlayState({ chess, analyses: {}, gameStatus: 'checkmate', playerColor: 'w' })
+    persistPlayState({ chess, analyses: {}, gameStatus: 'checkmate', playerColor: 'w', game: newGame(), record: null })
     const init = computeInitialPlayState('w')
     expect(init.gameStatus).toBe('checkmate')
     expect(init.chess.isCheckmate()).toBe(true)

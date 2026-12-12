@@ -51,9 +51,11 @@ const CATEGORY_LABELS: Record<MoveAnalysis['category'], string> = {
 export function MoveList({ history, analyses, onShowAlternative, activeAlternative, onJumpToMove, activeReviewMove }: MoveListProps) {
   const bottomRef = useRef<HTMLDivElement>(null)
 
+  // Follow the game as it is played, but don't scroll away from a move under review.
+  const reviewing = activeReviewMove != null
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-  }, [history.length])
+    if (!reviewing) bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }, [history.length, reviewing])
 
   if (history.length === 0) {
     return (

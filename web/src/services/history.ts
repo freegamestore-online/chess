@@ -23,6 +23,7 @@ export interface GameRecord {
   opening: string | null
   undos: number
   hints: number
+  playedMs: number  // time at the board; endedAt - startedAt would count nights between moves
 }
 
 export type PuzzleOutcome = 'solved' | 'skipped' | 'in-progress'
@@ -78,10 +79,17 @@ async function withStore<T>(
   }
 }
 
+let askedToPersist = false
+
 // Saving must never interrupt play (private mode, full disk), so failures only warn.
 async function save(store: StoreName, record: GameRecord | PuzzleAttempt): Promise<void> {
   try {
     await withStore(store, 'readwrite', s => request(s.put(record)))
+    // Without this the browser may evict the history when the device runs low on space.
+    if (!askedToPersist) {
+      askedToPersist = true
+      navigator.storage?.persist?.()
+    }
   } catch (e) {
     console.warn('Could not save history', e)
   }
@@ -98,6 +106,8 @@ async function listNewestFirst<T extends { startedAt: number }>(store: StoreName
 
 export const listGames = () => listNewestFirst<GameRecord>('games')
 export const listPuzzleAttempts = () => listNewestFirst<PuzzleAttempt>('puzzleAttempts')
+
+export const deleteGame = (id: string) => withStore('games', 'readwrite', s => request(s.delete(id)))
 
 // Merge records in. When an id already exists, the most recently updated copy wins.
 export async function importHistory(data: HistoryData): Promise<void> {

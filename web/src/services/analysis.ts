@@ -1,4 +1,4 @@
-import { Chess } from 'chess.js'
+import { Chess, type Square } from 'chess.js'
 import type { MoveAnalysis } from '../types.ts'
 import { evaluateMove, evaluateMoveSF, shouldUseStockfish } from './engine.ts'
 import type { Difficulty } from '../types.ts'
@@ -129,6 +129,36 @@ export async function analyzePlayerMove(chess: Chess, moveSan: string, playerCol
     category,
     explanation,
   }
+}
+
+// Centipawns given up by each analysed move of the player, keyed by move index.
+export function moveLosses(analyses: Record<number, MoveAnalysis>, playerColor: 'w' | 'b'): { index: number; loss: number }[] {
+  const sign = playerColor === 'w' ? 1 : -1
+  return Object.entries(analyses).map(([index, a]) => ({
+    index: Number(index),
+    loss: Math.max(0, (a.bestEval - a.evaluation) * sign),
+  }))
+}
+
+// "Accuracy" as a 0-100 score using a simplified Lichess-style formula:
+// 100 - average centipawn loss capped at 1000. Null when no move was analysed.
+export function computeAccuracy(analyses: Record<number, MoveAnalysis>, playerColor: 'w' | 'b'): number | null {
+  const losses = moveLosses(analyses, playerColor)
+  if (losses.length === 0) return null
+  const avg = losses.reduce((sum, l) => sum + l.loss, 0) / losses.length
+  return Math.round(100 - Math.min(1000, avg) / 10)
+}
+
+export interface BestMovePreview {
+  fen: string
+  bestFrom: Square
+  bestTo: Square
+}
+
+// The position after the engine's recommended move, played from the position `before`.
+export function previewBestMove(before: string, analysis: MoveAnalysis): BestMovePreview | null {
+  const best = new Chess(before).moves({ verbose: true }).find(m => m.san === analysis.bestMove)
+  return best ? { fen: best.after, bestFrom: best.from, bestTo: best.to } : null
 }
 
 export function getPositionAdvice(chess: Chess, playerColor: 'w' | 'b'): string {

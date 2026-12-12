@@ -8,14 +8,16 @@ import { GameControls } from './GameControls.tsx'
 import { DifficultyColorPicker } from './DifficultyColorPicker.tsx'
 import { GameOverBanner } from './GameOverBanner.tsx'
 import { GameSummary } from './GameSummary.tsx'
+import { CopyPgnButton } from './CopyPgnButton.tsx'
 import { VoiceInstructions } from './VoiceInstructions.tsx'
 import { findBestMove, evaluatePosition, findBestMoveSF, evaluatePositionSF, shouldUseStockfish } from '../services/engine.ts'
 import { stockfish } from '../services/stockfish.ts'
-import { analyzePlayerMove, describeMoveSpoken, getPositionAdvice } from '../services/analysis.ts'
+import { analyzePlayerMove, describeMoveSpoken, getPositionAdvice, previewBestMove, type BestMovePreview } from '../services/analysis.ts'
 import { parseVoiceMove } from '../services/voiceMoves.ts'
 import { findOpening } from '../services/openings.ts'
-import { buildPgn, copyToClipboard } from '../services/pgn.ts'
-import { computeInitialPlayState, persistPlayState } from '../services/playPersistence.ts'
+import { gameRecordPgn } from '../services/pgn.ts'
+import { computeInitialPlayState, newGame } from '../services/playPersistence.ts'
+import { gameResult, useGameRecorder } from '../services/gameRecorder.ts'
 import { playSoundForMove } from '../services/sounds.ts'
 import { speech } from '../services/speech.ts'
 import { useSound } from '@freegamestore/games'
@@ -36,16 +38,12 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
   const [lastMove, setLastMove] = useState<{ from: Square; to: Square } | null>(initial.lastMove)
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null)
   const [analyses, setAnalyses] = useState<Record<number, MoveAnalysis>>(initial.analyses)
-  const [alternativePreview, setAlternativePreview] = useState<{
-    moveIndex: number
-    fen: string
-    bestFrom: Square
-    bestTo: Square
-  } | null>(null)
+  const [alternativePreview, setAlternativePreview] = useState<(BestMovePreview & { moveIndex: number }) | null>(null)
   // Review mode: null = live game, number = show position after move N
   const [reviewMoveIndex, setReviewMoveIndex] = useState<number | null>(null)
   const [coaching, setCoaching] = useState<string | null>(null)
   const [gameStatus, setGameStatus] = useState<GameStatus>(initial.gameStatus)
+  const [game, setGame] = useState(initial.game)
   const [thinking, setThinking] = useState(false)
   const [evaluation, setEvaluation] = useState(0)
   const [heardText, setHeardText] = useState('')
@@ -53,9 +51,11 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
   const [sfReady, setSfReady] = useState(false)
   const listeningRef = useRef(false)
   const voiceRestartRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  // Bumped whenever the position is changed outside normal play (new game, undo)
+  // Bumped whenever the position is changed outside normal play (new game, undo, resign)
   // so an engine search that was started on the old position is discarded.
   const positionGenRef = useRef(0)
+  // Bumped only by a new game: an undo leaves the analyses of earlier moves valid.
+  const gameGenRef = useRef(0)
 
   const playerColor = settings.playerColor
   const isPlayerTurn = chess.turn() === playerColor && gameStatus === 'playing'
@@ -79,10 +79,10 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
     }
   }, [fen, chess, sfReady, thinking])
 
-  // Persist the game so a reload doesn't lose it. Clear storage on fresh game.
-  useEffect(() => {
-    persistPlayState({ chess, analyses, gameStatus, playerColor: settings.playerColor })
-  }, [fen, analyses, gameStatus, settings.playerColor, chess])
+  const recordRef = useGameRecorder(
+    { chess, fen, analyses, gameStatus, playerColor, difficulty: settings.difficulty, game },
+    initial.record,
+  )
 
   const updateGameStatus = useCallback(() => {
     if (chess.isCheckmate()) {
@@ -167,7 +167,11 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
       // Analyze async (don't block the move)
       if (settings.showCoaching) {
         const tempChess = new Chess(moveBefore)
+        const gameGen = gameGenRef.current
         analyzePlayerMove(tempChess, move.san, playerColor, settings.difficulty).then(analysis => {
+          // Drop it if this move is no longer on the board (new game, or taken back).
+          const played = chess.history({ verbose: true })[moveIndex]
+          if (gameGen !== gameGenRef.current || played?.before !== moveBefore || played.san !== move.san) return
           setAnalyses(prev => ({ ...prev, [moveIndex]: analysis }))
           if (analysis.category !== 'good' && !muted) {
             speech.speak(analysis.explanation)
@@ -183,7 +187,9 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
 
   const resetGame = useCallback(() => {
     positionGenRef.current++
+    gameGenRef.current++
     chess.reset()
+    setGame(newGame())
     setFen(chess.fen())
     setLastMove(null)
     setSelectedSquare(null)
@@ -203,6 +209,7 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
     positionGenRef.current++
     chess.undo()
     chess.undo()
+    setGame(g => ({ ...g, undos: g.undos + 1 }))
     setFen(chess.fen())
     setLastMove(null)
     setSelectedSquare(null)
@@ -214,6 +221,13 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
     })
     return true
   }, [chess])
+
+  const resign = useCallback(() => {
+    positionGenRef.current++
+    setGameStatus('resigned')
+    setCoaching('You resigned.')
+    if (!muted) speech.speak('You resigned.')
+  }, [muted])
 
   // Voice control
   const startVoiceListening = useCallback(() => {
@@ -234,9 +248,7 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
       }
 
       if (moveStr === '__resign__') {
-        setGameStatus('resigned')
-        setCoaching('You resigned.')
-        if (!muted) speech.speak('You resigned.')
+        resign()
         return
       }
 
@@ -273,7 +285,7 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
         }
       },
     })
-  }, [chess, isPlayerTurn, playerColor, muted, settings.showCoaching, settings.microphone, gameStatus, handleMove, resetGame, undoMovePair])
+  }, [chess, isPlayerTurn, playerColor, muted, settings.showCoaching, settings.microphone, gameStatus, handleMove, resetGame, resign, undoMovePair])
 
   // Start/stop voice listening when microphone setting changes
   useEffect(() => {
@@ -302,13 +314,6 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
     }
   }, [undoMovePair])
 
-  const handleResign = useCallback(() => {
-    if (gameStatus !== 'playing') return
-    setGameStatus('resigned')
-    setCoaching('You resigned.')
-    if (!muted) speech.speak('You resigned.')
-  }, [gameStatus, muted])
-
   const [hintArrow, setHintArrow] = useState<{ from: Square; to: Square } | null>(null)
   const [hintLoading, setHintLoading] = useState(false)
   const requestHint = useCallback(async () => {
@@ -320,7 +325,10 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
       const move = sfReady
         ? await findBestMoveSF(chess, 10)
         : findBestMove(chess, 3)
-      if (move && gen === positionGenRef.current) setHintArrow({ from: move.from, to: move.to })
+      if (move && gen === positionGenRef.current) {
+        setHintArrow({ from: move.from, to: move.to })
+        setGame(g => ({ ...g, hints: g.hints + 1 }))
+      }
     } finally {
       setHintLoading(false)
     }
@@ -338,24 +346,6 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
   const historyKey = history.join(' ')
   // eslint-disable-next-line react-hooks/exhaustive-deps -- history is a new array each render; historyKey tracks its content
   const opening = useMemo(() => findOpening(history), [historyKey])
-  const [pgnCopied, setPgnCopied] = useState(false)
-  const exportPgn = useCallback(async () => {
-    const result =
-      chess.isCheckmate() ? (chess.turn() === 'w' ? '0-1' : '1-0')
-      : (chess.isStalemate() || chess.isDraw()) ? '1/2-1/2'
-      : '*'
-    const pgn = buildPgn(chess, {
-      event: `Chess vs ${DIFFICULTY_LABELS[settings.difficulty]}`,
-      white: playerColor === 'w' ? 'You' : `Engine (${DIFFICULTY_LABELS[settings.difficulty]})`,
-      black: playerColor === 'b' ? 'You' : `Engine (${DIFFICULTY_LABELS[settings.difficulty]})`,
-      result,
-    })
-    const ok = await copyToClipboard(pgn)
-    if (ok) {
-      setPgnCopied(true)
-      setTimeout(() => setPgnCopied(false), 1500)
-    }
-  }, [chess, settings.difficulty, playerColor])
 
   // Review-mode helpers: compute the position after a given move index
   const reviewFen = useMemo(() => {
@@ -474,7 +464,7 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
           onUndo={handleUndo}
           canUndo={history.length >= 2}
           onFlip={flipBoard}
-          onResign={handleResign}
+          onResign={resign}
           canResign={gameStatus === 'playing' && history.length > 0}
           onHint={requestHint}
           canHint={isPlayerTurn}
@@ -498,7 +488,7 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
 
         <GameOverBanner
           status={gameStatus}
-          playerLost={chess.turn() === playerColor}
+          playerLost={gameResult(gameStatus, history.length, playerColor) === 'loss'}
           onPlayAgain={resetGame}
         />
 
@@ -512,13 +502,7 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
         )}
 
         {gameStatus !== 'playing' && history.length > 0 && (
-          <button
-            type="button"
-            onClick={exportPgn}
-            className="rounded-[0.75rem] border border-[var(--line)] bg-[var(--glass)] px-3 py-2 text-xs font-semibold text-[var(--muted)] hover:bg-[var(--glass-hover)] hover:text-[var(--ink)]"
-          >
-            {pgnCopied ? 'PGN copied ✓' : 'Copy PGN'}
-          </button>
+          <CopyPgnButton getPgn={() => gameRecordPgn(recordRef.current!)} />
         )}
 
         <div className="rounded-[1rem] border border-[var(--line)] bg-[var(--glass-soft)] p-3">
@@ -570,23 +554,8 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
                 setAlternativePreview(null)
                 return
               }
-              if (!analysis.bestMove || analysis.bestMove === analysis.move) return
-              const replay = new Chess()
-              const moves = chess.history({ verbose: true })
-              for (let i = 0; i < moveIndex; i++) {
-                replay.move(moves[i])
-              }
-              const legal = replay.moves({ verbose: true })
-              const best = legal.find(m => m.san === analysis.bestMove)
-              if (best) {
-                replay.move(best)
-                setAlternativePreview({
-                  moveIndex,
-                  fen: replay.fen(),
-                  bestFrom: best.from,
-                  bestTo: best.to,
-                })
-              }
+              const preview = previewBestMove(chess.history({ verbose: true })[moveIndex].before, analysis)
+              if (preview) setAlternativePreview({ moveIndex, ...preview })
             }}
           />
         </div>

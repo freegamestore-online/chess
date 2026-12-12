@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { Chess } from 'chess.js'
-import { buildPgn } from '../services/pgn.ts'
+import { buildPgn, gameRecordPgn } from '../services/pgn.ts'
 
 describe('buildPgn', () => {
   it('emits seven-tag roster + movetext', () => {
@@ -33,5 +33,20 @@ describe('buildPgn', () => {
     expect(pgn).toContain('[White "White"]')
     expect(pgn).toContain('[Black "Black"]')
     expect(pgn).toContain('[Result "*"]')
+  })
+
+  it('writes one header block and the result of a resigned game, dated when it was played', () => {
+    const pgn = gameRecordPgn({
+      id: 'g', startedAt: new Date(2026, 0, 5, 1).getTime(), updatedAt: 0, endedAt: 0, playerColor: 'b', difficulty: 5,
+      status: 'resigned', result: 'loss', moves: ['e4', 'e5'], analyses: {}, opening: null, undos: 0, hints: 0, playedMs: 0,
+    })
+    expect(pgn.match(/\[Event /g)).toHaveLength(1)
+    expect(pgn).toContain('[Date "2026.01.05"]')
+    expect(pgn).toContain('[Black "You"]')
+    expect(pgn).toContain('[Result "1-0"]')
+    expect(pgn).toMatch(/\n\n1\. e4 e5 1-0\n$/)
+    const replay = new Chess()
+    replay.loadPgn(pgn)
+    expect(replay.history()).toEqual(['e4', 'e5'])
   })
 })
