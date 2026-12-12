@@ -1,14 +1,9 @@
 import { useState, useCallback, useMemo, useRef } from 'react'
 import { Chess, type Square } from 'chess.js'
+import { Piece } from './Piece.tsx'
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
 const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1']
-
-// Cburnett SVG chess pieces (CC-BY-SA 3.0 — used by lichess / Wikipedia).
-// Files live in /public/pieces/{w,b}{k,q,r,b,n,p}.svg
-function pieceHref(color: 'w' | 'b', type: string): string {
-  return `/pieces/${color}${type}.svg`
-}
 
 interface BoardProps {
   chess: Chess
@@ -169,7 +164,10 @@ export function Board({ chess, flipped, playerColor, onMove, lastMove, selectedS
   }, [onSquareClick])
 
   return (
-    <div className="chess-board-wrap relative aspect-square select-none w-full max-h-[calc(100svh-11rem)] landscape:max-h-[calc(100svh-8.5rem)] lg:max-h-none">
+    // The board is limited by width, not height, so it stays square on short screens (a
+    // letterboxed svg would also throw off the drag coordinates). Only the rows around it
+    // scale with the text size, so the rest is in px.
+    <div className="chess-board-wrap relative mx-auto aspect-square select-none w-full max-w-[calc(100svh-11rem)] landscape:max-w-[calc(100svh-5rem-56px)] lg:max-w-none">
       <svg
         className="chess-board w-full h-full rounded-[0.5rem] shadow-[var(--shadow-soft)] overflow-hidden"
         viewBox="0 0 800 800"
@@ -202,6 +200,7 @@ export function Board({ chess, flipped, playerColor, onMove, lastMove, selectedS
                 {/* Square overlay: last-move, selected piece, or king-in-check */}
                 {(isLastMove || isSelected || isCheckSquare) && (
                   <rect
+                    className={isSelected || isCheckSquare ? undefined : 'board-last-move'}
                     x={col * 100}
                     y={row * 100}
                     width={100}
@@ -213,6 +212,7 @@ export function Board({ chess, flipped, playerColor, onMove, lastMove, selectedS
                 {/* Legal move hint */}
                 {isLegalTarget && !piece && (
                   <circle
+                    className="board-legal-move"
                     cx={col * 100 + 50}
                     cy={row * 100 + 50}
                     r={16}
@@ -221,6 +221,7 @@ export function Board({ chess, flipped, playerColor, onMove, lastMove, selectedS
                 )}
                 {isLegalTarget && piece && (
                   <circle
+                    className="board-legal-move"
                     cx={col * 100 + 50}
                     cy={row * 100 + 50}
                     r={46}
@@ -244,8 +245,9 @@ export function Board({ chess, flipped, playerColor, onMove, lastMove, selectedS
 
                 {/* Piece */}
                 {piece && !(dragFrom === sq && dragPos) && (
-                  <image
-                    href={pieceHref(piece.color, piece.type)}
+                  <Piece
+                    color={piece.color}
+                    type={piece.type}
                     x={col * 100 + 6}
                     y={row * 100 + 6}
                     width={88}
@@ -262,9 +264,9 @@ export function Board({ chess, flipped, playerColor, onMove, lastMove, selectedS
         {files.map((file, col) => (
           <text
             key={`file-${file}`}
+            className="board-coordinate"
             x={col * 100 + 92}
             y={776}
-            fontSize={22}
             fontWeight={700}
             textAnchor="end"
             fill={(col + 7) % 2 === 0 ? 'var(--board-dark)' : 'var(--board-light)'}
@@ -278,9 +280,10 @@ export function Board({ chess, flipped, playerColor, onMove, lastMove, selectedS
         {ranks.map((rank, row) => (
           <text
             key={`rank-${rank}`}
+            className="board-coordinate"
             x={8}
-            y={row * 100 + 24}
-            fontSize={22}
+            y={row * 100 + 4}
+            dy="0.9em"
             fontWeight={700}
             fill={row % 2 === 0 ? 'var(--board-dark)' : 'var(--board-light)'}
             style={{ pointerEvents: 'none', opacity: 0.6 }}
@@ -321,7 +324,7 @@ export function Board({ chess, flipped, playerColor, onMove, lastMove, selectedS
           <rect x={0} y={0} width={800} height={32} fill="rgba(85, 160, 255, 0.85)" rx={0} style={{ pointerEvents: 'none' }} />
         )}
         {isPreview && previewLabel && (
-          <text x={400} y={22} textAnchor="middle" fontSize={14} fontWeight={700} fill="white" style={{ pointerEvents: 'none' }}>
+          <text className="board-banner" x={400} y={17} dominantBaseline="central" textAnchor="middle" fontWeight={700} fill="white" style={{ pointerEvents: 'none' }}>
             {previewLabel}
           </text>
         )}
@@ -390,8 +393,9 @@ export function Board({ chess, flipped, playerColor, onMove, lastMove, selectedS
                       stroke="var(--accent)"
                       strokeWidth={i === 0 ? 4 : 2}
                     />
-                    <image
-                      href={pieceHref(pendingPromotion.color, p)}
+                    <Piece
+                      color={pendingPromotion.color}
+                      type={p}
                       x={cx + 6}
                       y={cy + 6}
                       width={88}
@@ -410,8 +414,9 @@ export function Board({ chess, flipped, playerColor, onMove, lastMove, selectedS
           const dp = chess.get(dragFrom)
           if (!dp) return null
           return (
-            <image
-              href={pieceHref(dp.color, dp.type)}
+            <Piece
+              color={dp.color}
+              type={dp.type}
               x={dragPos.x - 50}
               y={dragPos.y - 50}
               width={100}

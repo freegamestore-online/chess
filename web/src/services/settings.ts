@@ -1,58 +1,82 @@
 import type { Difficulty, PlayerColor } from '../types.ts'
+import type { BoardPreset, PieceColors, PiecePreset } from './appearance.ts'
 
 const STORAGE_KEY = 'freechess-settings'
 
-export type ThemePreference = 'system' | 'light' | 'dark'
-export type FontSizePreference = 'small' | 'medium' | 'large' | 'xlarge'
-export type MotionPreference = 'full' | 'reduced'
-export type SurfacePreference = 'soft' | 'bold'
-export type BoardTheme = 'classic' | 'green' | 'icy' | 'dark' | 'midnight'
+// Root font size in px; everything in the app is sized in rem. 16 is the browser default.
+export const TEXT_SIZES = [13, 14.5, 16, 17.5, 19, 22] as const
 
-export interface Settings {
+export type ThemePreference = 'system' | 'light' | 'dark'
+export type TextSize = (typeof TEXT_SIZES)[number]
+export type MotionPreference = 'full' | 'reduced'
+export type BoardTheme = BoardPreset | 'custom'
+export type PieceTheme = PiecePreset | 'custom'
+
+// What the settings screen controls, and "Reset to defaults" resets.
+export interface Preferences {
   theme: ThemePreference
-  labelSize: FontSizePreference
-  contentSize: FontSizePreference
+  textSize: TextSize
   motion: MotionPreference
-  surface: SurfacePreference
   boardTheme: BoardTheme
+  customBoard: { light: string; dark: string }
+  pieceTheme: PieceTheme
+  customPieces: PieceColors
+  showCoordinates: boolean
+  showLegalMoves: boolean
+  showLastMove: boolean
   audio: boolean
+  showCoaching: boolean
+  showEvalBar: boolean
+}
+
+export interface Settings extends Preferences {
   microphone: boolean
   difficulty: Difficulty
   playerColor: PlayerColor
   boardFlipped: boolean
-  showCoaching: boolean
-  showEvalBar: boolean
-  autoSpeak: boolean
+}
+
+export const defaultPreferences: Preferences = {
+  theme: 'dark',
+  textSize: 16,
+  motion: 'full',
+  boardTheme: 'classic',
+  customBoard: { light: '#f2e3c6', dark: '#4f8a8b' },
+  pieceTheme: 'classic',
+  customPieces: { white: '#ffe9b0', black: '#4a1f5c' },
+  showCoordinates: true,
+  showLegalMoves: true,
+  showLastMove: true,
+  audio: true,
+  showCoaching: true,
+  showEvalBar: true,
 }
 
 const defaults: Settings = {
-  theme: 'dark',
-  labelSize: 'medium',
-  contentSize: 'medium',
-  motion: 'full',
-  surface: 'soft',
-  boardTheme: 'classic',
-  audio: true,
+  ...defaultPreferences,
   microphone: false,
   difficulty: 2,
   playerColor: 'w',
   boardFlipped: false,
-  showCoaching: true,
-  showEvalBar: true,
-  autoSpeak: true,
 }
 
 // Settings saved before version 2 used 5 difficulty levels; keep the same strength.
 const VERSION = 2
 const FIVE_TO_TEN_LEVELS: Record<number, Difficulty> = { 3: 5, 4: 7, 5: 10 }
 
+// textSize replaced labelSize; keep the size the player had chosen.
+const LABEL_TO_TEXT_SIZE: Record<string, TextSize> = { small: 13, medium: 16, large: 19, xlarge: 22 }
+
 export function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (raw) {
-      const { version, ...saved } = JSON.parse(raw)
+      const { version, labelSize, ...saved } = JSON.parse(raw)
       if (!version && saved.difficulty in FIVE_TO_TEN_LEVELS) {
         saved.difficulty = FIVE_TO_TEN_LEVELS[saved.difficulty]
+      }
+      if (labelSize in LABEL_TO_TEXT_SIZE) {
+        saved.textSize = LABEL_TO_TEXT_SIZE[labelSize]
       }
       return { ...defaults, ...saved }
     }

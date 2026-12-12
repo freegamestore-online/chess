@@ -19,7 +19,7 @@ export function EvalBar({ evaluation }: EvalBarProps) {
         style={{ height: `${whitePercent}%` }}
       />
       <div className="absolute inset-0 flex items-center justify-center">
-        <span className="text-[8px] font-bold text-[var(--ink)] mix-blend-difference [writing-mode:vertical-rl] rotate-180">
+        <span className="rounded-sm bg-[var(--paper)] py-0.5 text-[0.5rem] leading-none font-bold text-[var(--ink)] [writing-mode:vertical-rl] rotate-180">
           {display}
         </span>
       </div>

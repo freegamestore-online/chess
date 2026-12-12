@@ -1,5 +1,6 @@
-import { useState, useEffect, useSyncExternalStore, useCallback } from 'react'
+import { useState, useLayoutEffect, useSyncExternalStore, useCallback } from 'react'
 import { speech, type SpeechState } from './services/speech.ts'
+import { boardColors, boardVars, pieceColors, pieceVars, resolveTheme } from './services/appearance.ts'
 import { loadSettings, saveSettings, type Settings } from './services/settings.ts'
 
 export function useSpeech(): SpeechState {
@@ -23,30 +24,33 @@ export function useSettings() {
   return { settings, updateSettings }
 }
 
+// Layout effect, so the first frame already has the player's colours and text size.
 export function useApplySettings(settings: Settings) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = document.documentElement
     const media = window.matchMedia('(prefers-color-scheme: dark)')
 
     const applyTheme = () => {
-      const resolvedTheme = settings.theme === 'system'
-        ? (media.matches ? 'dark' : 'light')
-        : settings.theme
-      root.dataset.theme = resolvedTheme
+      const theme = resolveTheme(settings.theme)
+      root.dataset.theme = theme
       const meta = document.getElementById('theme-color') as HTMLMetaElement | null
-      if (meta) meta.content = resolvedTheme === 'dark' ? '#000000' : '#ffffff'
+      if (meta) meta.content = theme === 'dark' ? '#000000' : '#ffffff'
+
+      const board = boardColors(settings, theme)
+      const vars = { ...boardVars(board), ...pieceVars(pieceColors(settings), board) }
+      Object.entries(vars).forEach(([name, value]) => root.style.setProperty(name, value))
     }
 
     applyTheme()
     root.dataset.motion = settings.motion
-    root.dataset.surface = settings.surface
-    root.dataset.board = settings.boardTheme
+    root.dataset.coordinates = String(settings.showCoordinates)
+    root.dataset.legalMoves = String(settings.showLegalMoves)
+    root.dataset.lastMove = String(settings.showLastMove)
 
-    const labelScale = { small: '13px', medium: '16px', large: '19px', xlarge: '22px' } as const
-    const contentScale = { small: '1', medium: '1.15', large: '1.35', xlarge: '1.55' } as const
+    root.style.fontSize = `${settings.textSize}px`
+    root.style.setProperty('--text-scale', String(settings.textSize / 16))
 
-    root.style.fontSize = labelScale[settings.labelSize]
-    root.style.setProperty('--content-scale', contentScale[settings.contentSize])
+    speech.setNarration(settings.audio)
 
     media.addEventListener('change', applyTheme)
     return () => media.removeEventListener('change', applyTheme)

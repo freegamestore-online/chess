@@ -21,6 +21,8 @@ class SpeechService {
   // Undefined in browsers/webviews without Web Speech synthesis; speaking is then a no-op.
   private synthesis: SpeechSynthesis | undefined = window.speechSynthesis
   private voicesLoaded = false
+  // Mirrors the "Audio narration" setting; useApplySettings keeps it in sync.
+  private narration = true
 
   state: SpeechState = {
     isListening: false,
@@ -117,7 +119,7 @@ class SpeechService {
 
   speak(text: string, lang = 'en-US'): Promise<void> {
     const synthesis = this.synthesis
-    if (!synthesis) return Promise.resolve()
+    if (!synthesis || !this.narration) return Promise.resolve()
     const doSpeak = () => new Promise<void>((resolve) => {
       synthesis.cancel()
       const utterance = new SpeechSynthesisUtterance(text)
@@ -155,6 +157,11 @@ class SpeechService {
       })
     }
     return doSpeak()
+  }
+
+  setNarration(on: boolean) {
+    this.narration = on
+    if (!on) this.stopSpeaking()
   }
 
   stopSpeaking() {

@@ -18,6 +18,21 @@
   --font-display: "Fraunces", serif;
 }
 
+/* Bundled so the first offline visit has them. The packages' own CSS names the families
+   "Manrope Variable" / "Fraunces Variable", but the games SDK asks for the plain names. */
+@font-face {
+  font-family: 'Manrope';
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Fraunces';
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/fraunces/files/fraunces-latin-opsz-normal.woff2') format('woff2');
+}
+
 @layer base {
 
 :root {
@@ -49,11 +64,7 @@
   --success: #2d9077;
   --warning: #d38a2c;
   --error: #c74f43;
-  --board-light: #f0d9b5;
-  --board-dark: #b58863;
-  --board-highlight: rgba(255, 255, 0, 0.4);
-  --board-move-hint: rgba(0, 0, 0, 0.12);
-  --board-check: rgba(255, 0, 0, 0.35);
+  --board-check: rgba(255, 50, 50, 0.45);
   --accent-gradient: linear-gradient(135deg, rgba(91, 125, 177, 0.16), rgba(255, 255, 255, 0.85));
   --warm-gradient: linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(196, 212, 236, 0.2));
   --cool-gradient: linear-gradient(180deg, rgba(255, 255, 255, 0.82), rgba(199, 213, 255, 0.22));
@@ -65,7 +76,7 @@
   --glow-cool: rgba(45, 144, 119, 0.16);
   --bg-blob-1: rgba(91, 125, 177, 0.06);
   --bg-blob-2: rgba(77, 112, 220, 0.06);
-  --content-scale: 1;
+  --text-scale: 1;
   --shadow-soft: 0 28px 70px rgba(24, 48, 104, 0.12);
   --shadow-card: 0 12px 28px rgba(26, 54, 81, 0.08);
 }
@@ -99,11 +110,6 @@
   --success: #55c9aa;
   --warning: #f1b05e;
   --error: #ff7a72;
-  --board-light: #c8aa82;
-  --board-dark: #8b6b4a;
-  --board-highlight: rgba(255, 255, 0, 0.35);
-  --board-move-hint: rgba(255, 255, 255, 0.15);
-  --board-check: rgba(255, 60, 60, 0.4);
   --accent-gradient: linear-gradient(135deg, rgba(139, 170, 212, 0.12), rgba(18, 18, 18, 0.95));
   --warm-gradient: linear-gradient(180deg, rgba(14, 14, 14, 0.96), rgba(30, 45, 64, 0.3));
   --cool-gradient: linear-gradient(180deg, rgba(14, 14, 14, 0.96), rgba(26, 36, 64, 0.25));
@@ -119,41 +125,21 @@
   --shadow-card: 0 12px 28px rgba(0, 0, 0, 0.4);
 }
 
-/* Board themes */
-:root[data-board='green'] {
-  --board-light: #eeeed2;
-  --board-dark: #769656;
-  --board-highlight: rgba(255, 255, 50, 0.45);
-  --board-move-hint: rgba(0, 0, 0, 0.14);
-}
-:root[data-board='icy'] {
-  --board-light: #dee3e6;
-  --board-dark: #8ca2ad;
-  --board-highlight: rgba(100, 180, 255, 0.4);
-  --board-move-hint: rgba(0, 0, 0, 0.12);
-}
-:root[data-board='dark'] {
-  --board-light: #4b4847;
-  --board-dark: #312e2b;
-  --board-highlight: rgba(255, 200, 50, 0.35);
-  --board-move-hint: rgba(255, 255, 255, 0.15);
-  --board-check: rgba(255, 50, 50, 0.45);
-}
-:root[data-board='midnight'] {
-  --board-light: #3d4557;
-  --board-dark: #262c3a;
-  --board-highlight: rgba(130, 170, 255, 0.3);
-  --board-move-hint: rgba(255, 255, 255, 0.12);
-  --board-check: rgba(255, 60, 60, 0.45);
+/* Board squares (--board-*) and pieces (--piece-*) are set on the root by useApplySettings,
+   so that every board in the app follows the settings. */
+:root[data-coordinates='false'] .board-coordinate,
+:root[data-legal-moves='false'] .board-legal-move,
+:root[data-last-move='false'] .board-last-move {
+  display: none;
 }
 
-:root[data-surface='bold'] {
-  --line: color-mix(in srgb, var(--line-strong) 75%, transparent);
-  --glass: color-mix(in srgb, var(--glass) 85%, var(--paper));
-  --glass-hover: color-mix(in srgb, var(--glass-hover) 88%, var(--paper));
-  --panel-quiet: color-mix(in srgb, var(--panel-quiet) 85%, var(--paper));
+/* SVG user units: the 800-unit board does not scale with rem. */
+.board-coordinate {
+  font-size: calc(22px * var(--text-scale));
 }
-
+.board-banner {
+  font-size: calc(14px * var(--text-scale));
+}
 
 html {
   height: 100%;
@@ -248,7 +234,8 @@ button:active {
 }
 
 button:focus-visible,
-a:focus-visible {
+a:focus-visible,
+input:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--sky) 52%, white);
   outline-offset: 3px;
 }
@@ -291,3 +278,24 @@ a:focus-visible {
 }
 
 } /* end @layer base */
+
+/* On a phone the topbar only just fits at the default text size. Icons need no more room at
+   larger sizes, so fix their width and let the title give way; otherwise "Sign in" is pushed
+   off the screen. Outside the layer because the SDK's own topbar styles are too. */
+@media (max-width: 480px) {
+  .fgs-tb-bar .fgs-tb-button {
+    min-width: 28px;
+  }
+  .fgs-tb-bar .fgs-tb-actions {
+    gap: 4px;
+  }
+  .fgs-tb-bar .fgs-tb-actions > button[aria-label] {
+    width: 44px;
+    min-width: 44px;
+    justify-content: center;
+    padding-inline: 0;
+  }
+  .fgs-tb-bar .fgs-tb-title {
+    min-width: 0;
+  }
+}

@@ -22,6 +22,12 @@ importers:
 
   web:
     dependencies:
+      '@fontsource-variable/fraunces':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource-variable/manrope':
+        specifier: ^5.3.2
+        version: 5.3.2
       '@freegamestore/games':
         specifier: ^0.20.3
         version: 0.20.3(react@19.2.5)
@@ -928,6 +934,12 @@ packages:
     peerDependenciesMeta:
       '@noble/hashes':
         optional: true
+
+  '@fontsource-variable/fraunces@5.3.1':
+    resolution: {integrity: sha512-/OitBdfr1lVvUPNyR/AYqc0qhzcA0woIXa+aaVj07oXBr9eTvKa7L9S9tpLTgW/9s6Ye6sZ9f+wSlmLGhGZO3g==}
+
+  '@fontsource-variable/manrope@5.3.2':
+    resolution: {integrity: sha512-j5bkPIJfdCdwLbeqxTn+/eCWEA5MYDC47nQTQI55OaXT6JfjjeHZpSkFpVsEVHaZC9DU63RITWnw0UDoro6raw==}
 
   '@freegamestore/games@0.20.3':
     resolution: {integrity: sha512-VEa7agBUfjdRhPkgxQfRdn81/LzKOf9zPC4nhMIfK5rtvSmqi7WkEM9KqXDeVDdzYwkOzpUFr9PH2Lns2VvTGQ==}
@@ -4163,6 +4175,10 @@ snapshots:
       levn: 0.4.1
 
   '@exodus/bytes@1.15.0': {}
+
+  '@fontsource-variable/fraunces@5.3.1': {}
+
+  '@fontsource-variable/manrope@5.3.2': {}
 
   '@freegamestore/games@0.20.3(react@19.2.5)':
     dependencies:
