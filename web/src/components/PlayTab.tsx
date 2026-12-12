@@ -21,19 +21,11 @@ import { speech } from '../services/speech.ts'
 import { useSound } from '@freegamestore/games'
 import { useSpeech } from '../hooks.ts'
 import type { Settings } from '../services/settings.ts'
-import type { Difficulty, MoveAnalysis, GameStatus } from '../types.ts'
+import { DIFFICULTY_LABELS, type MoveAnalysis, type GameStatus } from '../types.ts'
 
 interface PlayTabProps {
   settings: Settings
   updateSettings: (patch: Partial<Settings>) => void
-}
-
-const DIFFICULTY_LABELS: Record<Difficulty, string> = {
-  1: 'Beginner',
-  2: 'Easy',
-  3: 'Stockfish',
-  4: 'Stockfish+',
-  5: 'Stockfish Max',
 }
 
 export function PlayTab({ settings, updateSettings }: PlayTabProps) {
@@ -122,8 +114,7 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
       await new Promise(r => setTimeout(r, 100))
       if (gen !== positionGenRef.current) return
 
-      const useSF = shouldUseStockfish(settings.difficulty)
-      const move = useSF
+      const move = shouldUseStockfish(settings.difficulty)
         ? await findBestMoveSF(chess, settings.difficulty)
         : findBestMove(chess, settings.difficulty)
 
@@ -327,13 +318,13 @@ export function PlayTab({ settings, updateSettings }: PlayTabProps) {
     try {
       // Prefer Stockfish for stronger hints; fall back to minimax.
       const move = sfReady
-        ? await findBestMoveSF(chess, Math.max(settings.difficulty, 3) as Difficulty)
-        : findBestMove(chess, Math.max(settings.difficulty, 2) as Difficulty)
+        ? await findBestMoveSF(chess, 10)
+        : findBestMove(chess, 3)
       if (move && gen === positionGenRef.current) setHintArrow({ from: move.from, to: move.to })
     } finally {
       setHintLoading(false)
     }
-  }, [chess, isPlayerTurn, hintLoading, sfReady, settings.difficulty])
+  }, [chess, isPlayerTurn, hintLoading, sfReady])
 
   // Any change in board position clears the hint arrow.
   useEffect(() => { setHintArrow(null) }, [fen])

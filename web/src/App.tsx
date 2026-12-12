@@ -39,7 +39,7 @@ function RulesPanel() {
       <ul style={list}>
         <li>Tap a piece, then tap a destination to move</li>
         <li>Drag and drop works too</li>
-        <li>Choose your color (White or Black) and difficulty (1 = Beginner, 5 = Stockfish Max)</li>
+        <li>Choose your color (White or Black) and difficulty (1 = Beginner, 10 = Stockfish Max)</li>
         <li>Undo takes back your move and the engine's reply</li>
         <li>Eval bar on the left shows position advantage</li>
         <li>Click any move in the move list to see the engine's recommended alternative</li>

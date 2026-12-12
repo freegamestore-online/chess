@@ -10,6 +10,8 @@ type QueueEntry = {
   resolve: (lines: string[]) => void
 }
 
+const MAX_SKILL = 20
+
 class StockfishService {
   private worker: Worker | null = null
   private pending: PendingCommand | null = null
@@ -110,16 +112,13 @@ class StockfishService {
     })
   }
 
-  async setSkillLevel(level: number) {
-    if (!this.worker) return
-    this.send(`setoption name Skill Level value ${level}`)
-  }
-
-  async findBestMove(fen: string, depth: number): Promise<string | null> {
+  // Skill level is global engine state, so every search sets its own: the opponent
+  // plays at the chosen level while coaching and hints always use full strength.
+  async findBestMove(fen: string, depth: number, skill: number): Promise<string | null> {
     if (!this.worker || !this._ready) return null
 
     const lines = await this.enqueue(
-      ['ucinewgame', `position fen ${fen}`, `go depth ${depth}`],
+      [`setoption name Skill Level value ${skill}`, 'ucinewgame', `position fen ${fen}`, `go depth ${depth}`],
       'bestmove'
     )
     const bestLine = lines.find(l => l.startsWith('bestmove'))
@@ -133,7 +132,7 @@ class StockfishService {
     if (!this.worker || !this._ready) return { score: 0, bestMove: null, pv: '' }
 
     const lines = await this.enqueue(
-      [`position fen ${fen}`, `go depth ${depth}`],
+      [`setoption name Skill Level value ${MAX_SKILL}`, `position fen ${fen}`, `go depth ${depth}`],
       'bestmove'
     )
 

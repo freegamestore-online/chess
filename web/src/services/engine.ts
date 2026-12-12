@@ -2,17 +2,20 @@ import { Chess, type Move } from 'chess.js'
 import type { Difficulty } from '../types.ts'
 import { stockfish } from './stockfish.ts'
 
-// Stockfish skill/depth settings per difficulty
-const SF_CONFIG: Record<Difficulty, { skill: number; depth: number }> = {
-  1: { skill: 0, depth: 1 },  // not used for SF, but here for completeness
-  2: { skill: 3, depth: 5 },  // not used for SF either
-  3: { skill: 5, depth: 8 },
-  4: { skill: 12, depth: 12 },
-  5: { skill: 20, depth: 16 },
+// Stockfish skill/depth per difficulty. Levels 1-2 use minimax instead.
+const SF_CONFIG: Record<Exclude<Difficulty, 1 | 2>, { skill: number; depth: number }> = {
+  3: { skill: 0, depth: 4 },
+  4: { skill: 2, depth: 6 },
+  5: { skill: 5, depth: 8 },
+  6: { skill: 8, depth: 10 },
+  7: { skill: 12, depth: 12 },
+  8: { skill: 15, depth: 13 },
+  9: { skill: 18, depth: 14 },
+  10: { skill: 20, depth: 16 },
 }
 
 // Use Stockfish for difficulty 3+ (async), minimax for 1-2 (sync)
-export function shouldUseStockfish(difficulty: Difficulty): boolean {
+export function shouldUseStockfish(difficulty: Difficulty): difficulty is keyof typeof SF_CONFIG {
   return difficulty >= 3 && stockfish.ready
 }
 
@@ -199,15 +202,14 @@ function alphaBeta(chess: Chess, depth: number, alpha: number, beta: number, max
   }
 }
 
-const DEPTH_BY_DIFFICULTY: Record<Difficulty, number> = {
-  1: 1, 2: 2, 3: 3, 4: 4, 5: 5,
-}
+// Minimax runs on the main thread, so the fallback for the Stockfish levels stops at depth 4.
+const MAX_MINIMAX_DEPTH = 4
 
 export function findBestMove(chess: Chess, difficulty: Difficulty): Move | null {
   const moves = chess.moves({ verbose: true })
   if (moves.length === 0) return null
 
-  const depth = DEPTH_BY_DIFFICULTY[difficulty]
+  const depth = Math.min(difficulty, MAX_MINIMAX_DEPTH)
   const maximizing = chess.turn() === 'w'
 
   let bestMove = moves[0]
@@ -249,11 +251,9 @@ export function evaluatePosition(chess: Chess): number {
 
 // --- Stockfish-powered functions (async) ---
 
-export async function findBestMoveSF(chess: Chess, difficulty: Difficulty): Promise<Move | null> {
-  const cfg = SF_CONFIG[difficulty]
-  await stockfish.setSkillLevel(cfg.skill)
-
-  const uciMove = await stockfish.findBestMove(chess.fen(), cfg.depth)
+export async function findBestMoveSF(chess: Chess, difficulty: keyof typeof SF_CONFIG): Promise<Move | null> {
+  const { skill, depth } = SF_CONFIG[difficulty]
+  const uciMove = await stockfish.findBestMove(chess.fen(), depth, skill)
   if (!uciMove) return null
 
   // Convert UCI move (e.g. "e2e4") to chess.js Move

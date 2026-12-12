@@ -11,7 +11,20 @@ export interface Puzzle {
 
 export type PuzzleStatus = 'playing' | 'solved' | 'failed'
 
-export type Difficulty = 1 | 2 | 3 | 4 | 5
+export type Difficulty = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10
+
+export const DIFFICULTY_LABELS: Record<Difficulty, string> = {
+  1: 'Beginner',
+  2: 'Easy',
+  3: 'Casual',
+  4: 'Intermediate',
+  5: 'Club',
+  6: 'Strong club',
+  7: 'Expert',
+  8: 'Master',
+  9: 'Grandmaster',
+  10: 'Stockfish Max',
+}
 
 export type PlayerColor = 'w' | 'b'
 

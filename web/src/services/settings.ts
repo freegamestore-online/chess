@@ -42,14 +42,24 @@ const defaults: Settings = {
   autoSpeak: true,
 }
 
+// Settings saved before version 2 used 5 difficulty levels; keep the same strength.
+const VERSION = 2
+const FIVE_TO_TEN_LEVELS: Record<number, Difficulty> = { 3: 5, 4: 7, 5: 10 }
+
 export function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    if (raw) return { ...defaults, ...JSON.parse(raw) }
+    if (raw) {
+      const { version, ...saved } = JSON.parse(raw)
+      if (!version && saved.difficulty in FIVE_TO_TEN_LEVELS) {
+        saved.difficulty = FIVE_TO_TEN_LEVELS[saved.difficulty]
+      }
+      return { ...defaults, ...saved }
+    }
   } catch { /* ignore */ }
   return defaults
 }
 
 export function saveSettings(settings: Settings) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...settings, version: VERSION }))
 }
