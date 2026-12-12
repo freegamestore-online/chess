@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { formatDate, formatDuration, themeLabel } from '../services/format.ts'
+import { formatDate, formatDuration } from '../services/format.ts'
+import { themeName } from '../services/puzzles.ts'
 import type { PuzzleAttempt, PuzzleOutcome } from '../services/history.ts'
 import { FilterSelect, HistoryList } from './HistoryList.tsx'
 
@@ -30,7 +31,7 @@ export function HistoryPuzzles({ attempts, onRetry }: { attempts: PuzzleAttempt[
               <div className="mt-1 text-xs text-[var(--muted)]">
                 Wrong moves {a.wrongMoves.length} · Hints {a.hints} · {formatDuration((a.endedAt ?? a.updatedAt) - a.startedAt)}
               </div>
-              <div className="text-xs text-[var(--muted)]">{a.themes.map(themeLabel).join(', ')}</div>
+              <div className="text-xs text-[var(--muted)]">{a.themes.map(themeName).join(', ')}</div>
             </div>
             <button
               type="button"

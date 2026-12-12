@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Save every game and puzzle attempt on the device: history, replay, stats, export and import
+- Settings for text size, board and piece colours, and board markings; fonts bundled for offline use
+- Puzzle difficulty and theme filters, 10,000 puzzles
+- 10 engine levels; coaching and hints always at full strength
 - Replace Unicode piece glyphs with Cburnett SVG set
 - Add README, CHANGELOG, SECURITY, CONTRIBUTING
 - Tighten compliance workflow permissions

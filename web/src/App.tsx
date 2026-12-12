@@ -99,7 +99,7 @@ export default function App() {
   const initial = parseRoute()
   const [mode, setMode] = useState<Mode>(initial.mode)
   // Puzzle to open when the player retries one from the history
-  const [, setRetryPuzzleId] = useState<string>()
+  const [retryPuzzleId, setRetryPuzzleId] = useState<string>()
   const { settings, updateSettings } = useSettings()
   useApplySettings(settings)
 
@@ -145,16 +145,13 @@ export default function App() {
           <PuzzleTab
             flipped={settings.boardFlipped}
             onFlip={() => updateSettings({ boardFlipped: !settings.boardFlipped })}
+            initialPuzzleId={retryPuzzleId}
           />
         )}
         {mode === 'history' && (
           <HistoryTab onRetryPuzzle={id => { setRetryPuzzleId(id); navigate('puzzles') }} />
         )}
-        {mode === 'preferences' && (
-          <section className="h-full overflow-y-auto rounded-[1.25rem] bg-[var(--panel-quiet)] p-3 sm:p-4 lg:rounded-[1.5rem] lg:p-5">
-            <PreferencesTab settings={settings} updateSettings={updateSettings} />
-          </section>
-        )}
+        {mode === 'preferences' && <PreferencesTab settings={settings} updateSettings={updateSettings} />}
       </div>
     </GameShell>
   )

@@ -114,12 +114,12 @@ describe('stats', () => {
     expect(stats.attempts).toBe(4)
     expect(stats.firstTryRate).toBe(25)
     expect(stats.byRating).toEqual([
-      { label: '800–1199', attempts: 3, solved: 2 },
-      { label: '1600–1999', attempts: 1, solved: 1 },
+      { label: 'Easy (under 1200)', attempts: 3, solved: 2 },
+      { label: 'Hard (1600-1999)', attempts: 1, solved: 1 },
     ])
     expect(stats.byTheme).toEqual([
-      { label: 'fork', attempts: 4, solved: 3 },
-      { label: 'mate in 2', attempts: 1, solved: 1 },
+      { label: 'Fork', attempts: 4, solved: 3 },
+      { label: 'Mate in 2', attempts: 1, solved: 1 },
     ])
   })
 })

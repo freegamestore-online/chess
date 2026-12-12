@@ -1,7 +1,7 @@
 import type { Difficulty, PlayerColor } from '../types.ts'
 import type { BoardPreset, PieceColors, PiecePreset } from './appearance.ts'
 
-const STORAGE_KEY = 'freechess-settings'
+export const SETTINGS_KEY = 'freechess-settings'
 
 // Root font size in px; everything in the app is sized in rem. 16 is the browser default.
 export const TEXT_SIZES = [13, 14.5, 16, 17.5, 19, 22] as const
@@ -69,7 +69,7 @@ const LABEL_TO_TEXT_SIZE: Record<string, TextSize> = { small: 13, medium: 16, la
 
 export function loadSettings(): Settings {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = localStorage.getItem(SETTINGS_KEY)
     if (raw) {
       const { version, labelSize, ...saved } = JSON.parse(raw)
       if (!version && saved.difficulty in FIVE_TO_TEN_LEVELS) {
@@ -85,5 +85,5 @@ export function loadSettings(): Settings {
 }
 
 export function saveSettings(settings: Settings) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...settings, version: VERSION }))
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...settings, version: VERSION }))
 }

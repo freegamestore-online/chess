@@ -1,10 +1,8 @@
 import { DIFFICULTY_LABELS } from '../types.ts'
 import { clearHistory, importHistory, listGames, listPuzzleAttempts, type HistoryData } from './history.ts'
 import { loadSavedGame, SAVE_KEY } from './playPersistence.ts'
-import { loadSettings, saveSettings } from './settings.ts'
-
-const SETTINGS_KEY = 'freechess-settings'
-const SOLVED_KEY = 'freechess-puzzles-solved'
+import { loadSolvedPuzzles, SOLVED_KEY } from './puzzles.ts'
+import { loadSettings, saveSettings, SETTINGS_KEY } from './settings.ts'
 
 const FORMAT = 'freechess-history'
 const VERSION = 1
@@ -19,10 +17,6 @@ export interface Backup {
 
 // The game's own keys. Anything else on this origin (theme, session) belongs to the platform SDK.
 const isAppKey = (key: string) => key.startsWith('freechess-') || key.startsWith('chess.')
-
-export function loadSolvedPuzzles(): Record<string, boolean> {
-  return JSON.parse(localStorage.getItem(SOLVED_KEY) ?? '{}')
-}
 
 export async function createBackup(): Promise<Backup> {
   const storage: Record<string, string> = {}

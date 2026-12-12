@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { loadSolvedPuzzles } from '../services/backup.ts'
+import { loadSolvedPuzzles } from '../services/puzzles.ts'
 import { deleteGame, listGames, listPuzzleAttempts, type HistoryData } from '../services/history.ts'
 import { HistoryBackup } from './HistoryBackup.tsx'
 import { HistoryGame } from './HistoryGame.tsx'

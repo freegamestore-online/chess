@@ -4,12 +4,10 @@ import { Board } from './Board.tsx'
 import { PuzzleFilters } from './PuzzleFilters.tsx'
 import { savePuzzleAttempt, type PuzzleAttempt } from '../services/history.ts'
 import {
-  PUZZLE_BANDS, filterPuzzles, loadPuzzleFilter, pickPuzzle, savePuzzleFilter, themeName, trainingThemes,
+  PUZZLE_BANDS, SOLVED_KEY, filterPuzzles, loadPuzzleFilter, loadSolvedPuzzles, pickPuzzle, savePuzzleFilter, themeName, trainingThemes,
   type PuzzleFilter,
 } from '../services/puzzles.ts'
 import type { Puzzle, PuzzleStatus } from '../types.ts'
-
-const SOLVED_KEY = 'freechess-puzzles-solved'
 
 interface PuzzleTabProps {
   flipped: boolean
@@ -63,9 +61,7 @@ function newRound(puzzle: Puzzle | undefined): Round | null {
 
 function PuzzleTrainer({ puzzles, flipped, onFlip, initialPuzzleId }: PuzzleTabProps & { puzzles: Puzzle[] }) {
   const [filter, setFilter] = useState(loadPuzzleFilter)
-  const [solved, setSolved] = useState<Record<string, boolean>>(() => {
-    try { return JSON.parse(localStorage.getItem(SOLVED_KEY) || '{}') } catch { return {} }
-  })
+  const [solved, setSolved] = useState(loadSolvedPuzzles)
   // null when no puzzle matches the filter
   const [round, setRound] = useState(() => newRound(
     puzzles.find(p => p.id === initialPuzzleId) ?? pickPuzzle(filterPuzzles(puzzles, filter), solved),

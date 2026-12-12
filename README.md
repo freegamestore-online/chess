@@ -6,11 +6,14 @@ Play at **[chess.freegamestore.online](https://chess.freegamestore.online)**.
 
 ## Features
 
-- Play vs Stockfish (WASM, runs entirely in your browser — no server)
+- Play vs Stockfish at 10 levels (WASM, runs entirely in your browser — no server)
+- 10,000 Lichess puzzles with difficulty and theme filters
+- Every game and puzzle attempt saved on your device, with replay, stats and export/import
+- Text size, board colours and piece colours
 - Move analysis with best-alternative arrows
 - Voice moves ("knight to f3")
 - Offline play (PWA)
-- Sign in with GitHub to track stats (optional)
+- Sign in (optional)
 
 ## Develop
 

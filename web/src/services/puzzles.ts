@@ -1,5 +1,6 @@
 import type { Puzzle } from '../types.ts'
 
+export const SOLVED_KEY = 'freechess-puzzles-solved'
 const FILTER_KEY = 'freechess-puzzle-filter'
 
 // Lower bound inclusive, upper bound exclusive.
@@ -68,6 +69,10 @@ export function pickPuzzle(
   const unsolved = others.filter(p => !solved[p.id])
   const pool = unsolved.length > 0 ? unsolved : others.length > 0 ? others : matching
   return pool[Math.floor(Math.random() * pool.length)]
+}
+
+export function loadSolvedPuzzles(): Record<string, boolean> {
+  try { return JSON.parse(localStorage.getItem(SOLVED_KEY) || '{}') } catch { return {} }
 }
 
 export function loadPuzzleFilter(): PuzzleFilter {

@@ -1,7 +1,7 @@
 import type { Difficulty } from '../types.ts'
 import { computeAccuracy } from './analysis.ts'
-import { themeLabel } from './format.ts'
 import type { GameRecord, PuzzleAttempt } from './history.ts'
+import { NON_TRAINING_THEMES, PUZZLE_BANDS, themeName } from './puzzles.ts'
 
 export interface Score {
   win: number
@@ -62,15 +62,13 @@ export interface PuzzleStats {
   byTheme: SolveRate[]
 }
 
-const BAND = 400
-
 export function puzzleStats(attempts: PuzzleAttempt[]): PuzzleStats {
   // Like an unfinished game, an attempt left half-way is not counted either way.
   const ended = attempts.filter(a => a.outcome !== 'in-progress')
-  const bands = new Map<number, SolveRate>()
+  const bands = new Map<string, SolveRate>()
   const themes = new Map<string, SolveRate>()
 
-  const count = <K,>(groups: Map<K, SolveRate>, key: K, label: string, solved: boolean) => {
+  const count = (groups: Map<string, SolveRate>, key: string, label: string, solved: boolean) => {
     const group = groups.get(key) ?? { label, attempts: 0, solved: 0 }
     groups.set(key, group)
     group.attempts++
@@ -81,15 +79,17 @@ export function puzzleStats(attempts: PuzzleAttempt[]): PuzzleStats {
   for (const a of ended) {
     const solved = a.outcome === 'solved'
     if (solved && a.wrongMoves.length === 0 && a.hints === 0) firstTry++
-    const from = Math.floor(a.rating / BAND) * BAND
-    count(bands, from, `${from}–${from + BAND - 1}`, solved)
-    for (const theme of a.themes) count(themes, theme, themeLabel(theme), solved)
+    const band = PUZZLE_BANDS.find(b => a.rating < b.max)!
+    count(bands, band.id, `${band.label} (${band.range})`, solved)
+    for (const theme of a.themes) {
+      if (!NON_TRAINING_THEMES.has(theme)) count(themes, theme, themeName(theme), solved)
+    }
   }
 
   return {
     attempts: ended.length,
     firstTryRate: ended.length ? Math.round((firstTry / ended.length) * 100) : null,
-    byRating: [...bands].sort(([a], [b]) => a - b).map(([, rate]) => rate),
+    byRating: PUZZLE_BANDS.flatMap(b => bands.get(b.id) ?? []),
     byTheme: [...themes.values()].sort((a, b) => b.attempts - a.attempts),
   }
 }

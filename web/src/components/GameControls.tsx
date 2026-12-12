@@ -25,7 +25,7 @@ export function GameControls({ onNewGame, onUndo, canUndo, onFlip, onResign, can
       <ControlButton onClick={onFlip}>Flip</ControlButton>
       {onResign && (
         <button
-          className="rounded-[0.75rem] border border-[var(--line)] bg-[var(--glass)] px-3 min-h-[2.75rem] min-w-[2.75rem] text-xs font-semibold text-[var(--danger,#e85c5c)] hover:bg-[var(--glass-hover)] disabled:opacity-30"
+          className="shrink-0 rounded-[0.75rem] border border-[var(--line)] bg-[var(--glass)] px-3 min-h-[2.75rem] min-w-[2.75rem] text-xs font-semibold text-[var(--danger,#e85c5c)] hover:bg-[var(--glass-hover)] disabled:opacity-30"
           onClick={onResign}
           disabled={!canResign}
         >
@@ -33,7 +33,7 @@ export function GameControls({ onNewGame, onUndo, canUndo, onFlip, onResign, can
         </button>
       )}
       <button
-        className={`rounded-[0.75rem] border px-3 min-h-[2.75rem] min-w-[2.75rem] text-xs font-semibold ${
+        className={`shrink-0 rounded-[0.75rem] border px-3 min-h-[2.75rem] min-w-[2.75rem] text-xs font-semibold ${
           microphoneOn
             ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]'
             : 'border-[var(--line)] bg-[var(--glass)] text-[var(--muted)] hover:bg-[var(--glass-hover)] hover:text-[var(--ink)]'
@@ -49,7 +49,7 @@ export function GameControls({ onNewGame, onUndo, canUndo, onFlip, onResign, can
 function ControlButton({ children, onClick, disabled }: { children: React.ReactNode; onClick: () => void; disabled?: boolean }) {
   return (
     <button
-      className="rounded-[0.75rem] border border-[var(--line)] bg-[var(--glass)] px-3 min-h-[2.75rem] min-w-[2.75rem] text-xs font-semibold text-[var(--muted)] hover:bg-[var(--glass-hover)] hover:text-[var(--ink)] disabled:opacity-50"
+      className="shrink-0 rounded-[0.75rem] border border-[var(--line)] bg-[var(--glass)] px-3 min-h-[2.75rem] min-w-[2.75rem] text-xs font-semibold text-[var(--muted)] hover:bg-[var(--glass-hover)] hover:text-[var(--ink)] disabled:opacity-50"
       onClick={onClick}
       disabled={disabled}
     >
